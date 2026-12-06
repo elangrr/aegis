@@ -8,6 +8,7 @@ import (
 
 var pkgAuthCheckKeywords = []string{
 	"previousrealm",
+	"previous",
 	"origincaller",
 	"assertorigincall",
 	"currentrealm",

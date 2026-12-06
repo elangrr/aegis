@@ -63,6 +63,7 @@ var authMutatingMethods = map[string]bool{
 
 var authCheckKeywords = []string{
 	"previousrealm",
+	"previous",
 	"origincaller",
 	"assertorigincall",
 	"currentrealm",
