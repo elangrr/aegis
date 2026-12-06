@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -575,15 +576,24 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 	fs.SetOutput(stderr)
 
 	var (
-		addr       string
-		configPath string
-		tailscale  bool
-		rpcURL     string
+		addr        string
+		configPath  string
+		tailscale   bool
+		rpcURL      string
+		detach      bool
+		stopDaemon  bool
+		statusCheck bool
+		printUnit   bool
 	)
 	fs.StringVar(&addr, "addr", defaultServeAddr, "listen address for the web UI and Onyx Explorer")
 	fs.BoolVar(&tailscale, "tailscale", false, "bind to this host's Tailscale IPv4 address (100.64.0.0/10)")
 	fs.StringVar(&configPath, "config", "", "path to .aegis.toml (auto-loads .aegis.toml in CWD if present)")
 	fs.StringVar(&rpcURL, "rpc", "", "RPC endpoint for Onyx Explorer and live realm audits (overrides config rpc_url)")
+	fs.BoolVar(&detach, "detach", false, "run in the background without tmux (writes PID and log to ~/.aegis/)")
+	fs.BoolVar(&detach, "d", false, "shorthand for -detach")
+	fs.BoolVar(&stopDaemon, "stop", false, "stop a background detached aegis server")
+	fs.BoolVar(&statusCheck, "status", false, "check status of a background detached aegis server")
+	fs.BoolVar(&printUnit, "systemd", false, "print a ready-to-use systemd unit file for aegis serve")
 
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: aegis serve [flags]")
@@ -597,10 +607,24 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 		return 2
 	}
 
+	if stopDaemon {
+		return stopDetachedServer(stdout, stderr)
+	}
+	if statusCheck {
+		return statusDetachedServer(stdout, stderr)
+	}
+	if printUnit {
+		return printSystemdUnit(stdout, addr, tailscale, configPath, rpcURL)
+	}
+
 	bindAddr, err := resolveServeAddr(addr, tailscale, detectTailscaleIP)
 	if err != nil {
 		fmt.Fprintf(stderr, "aegis serve: %v\n", err)
 		return 1
+	}
+
+	if detach {
+		return launchDetachedServer(stdout, stderr, bindAddr, addr, tailscale, configPath, rpcURL)
 	}
 
 	cfg, err := loadConfig(configPath)
@@ -630,6 +654,168 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 		fmt.Fprintf(stderr, "aegis serve: %v\n", err)
 		return 1
 	}
+	return 0
+}
+
+func aegisStateDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return "/tmp/aegis", nil
+	}
+	dir := filepath.Join(home, ".aegis")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+func launchDetachedServer(stdout, stderr io.Writer, bindAddr, addr string, tailscale bool, configPath, rpcURL string) int {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(stderr, "aegis serve: resolve executable: %v\n", err)
+		return 1
+	}
+	dir, err := aegisStateDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "aegis serve: state dir: %v\n", err)
+		return 1
+	}
+	pidFile := filepath.Join(dir, "aegis.pid")
+	logFile := filepath.Join(dir, "aegis.log")
+
+	if existingPID, alive := readAlivePID(pidFile); alive {
+		fmt.Fprintf(stderr, "aegis serve: already running in background (pid %d); stop it with `aegis serve -stop`\n", existingPID)
+		return 1
+	}
+
+	childArgs := []string{"serve", "-addr", addr}
+	if tailscale {
+		childArgs = append(childArgs, "-tailscale")
+	}
+	if strings.TrimSpace(configPath) != "" {
+		childArgs = append(childArgs, "-config", configPath)
+	}
+	if strings.TrimSpace(rpcURL) != "" {
+		childArgs = append(childArgs, "-rpc", rpcURL)
+	}
+
+	lf, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		fmt.Fprintf(stderr, "aegis serve: open log %s: %v\n", logFile, err)
+		return 1
+	}
+	defer lf.Close()
+
+	cmd := exec.Command(exe, childArgs...)
+	cmd.Stdout = lf
+	cmd.Stderr = lf
+	cmd.Stdin = nil
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintf(stderr, "aegis serve: start detached process: %v\n", err)
+		return 1
+	}
+
+	pid := cmd.Process.Pid
+	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(pid)+"\n"), 0644)
+	_ = cmd.Process.Release()
+
+	displayAddr := bindAddr
+	if strings.HasPrefix(displayAddr, ":") {
+		displayAddr = "127.0.0.1" + displayAddr
+	}
+	fmt.Fprintf(stdout, "aegis server started in background (pid %d)\n", pid)
+	fmt.Fprintf(stdout, "  url:  http://%s\n", displayAddr)
+	fmt.Fprintf(stdout, "  log:  %s\n", logFile)
+	fmt.Fprintf(stdout, "  stop: aegis serve -stop\n")
+	return 0
+}
+
+func readAlivePID(pidFile string) (int, bool) {
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		return 0, false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 0 {
+		return 0, false
+	}
+	if err := syscall.Kill(pid, 0); err != nil {
+		return pid, false
+	}
+	return pid, true
+}
+
+func stopDetachedServer(stdout, stderr io.Writer) int {
+	dir, err := aegisStateDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "aegis serve: state dir: %v\n", err)
+		return 1
+	}
+	pidFile := filepath.Join(dir, "aegis.pid")
+	pid, alive := readAlivePID(pidFile)
+	if !alive {
+		_ = os.Remove(pidFile)
+		fmt.Fprintln(stdout, "aegis server is not running")
+		return 0
+	}
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		fmt.Fprintf(stderr, "aegis serve: stop pid %d: %v\n", pid, err)
+		return 1
+	}
+	_ = os.Remove(pidFile)
+	fmt.Fprintf(stdout, "stopped aegis server (pid %d)\n", pid)
+	return 0
+}
+
+func statusDetachedServer(stdout, stderr io.Writer) int {
+	dir, err := aegisStateDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "aegis serve: state dir: %v\n", err)
+		return 1
+	}
+	pidFile := filepath.Join(dir, "aegis.pid")
+	logFile := filepath.Join(dir, "aegis.log")
+	if pid, alive := readAlivePID(pidFile); alive {
+		fmt.Fprintf(stdout, "aegis server is running (pid %d, log: %s)\n", pid, logFile)
+		return 0
+	}
+	fmt.Fprintln(stdout, "aegis server is stopped")
+	return 1
+}
+
+func printSystemdUnit(stdout io.Writer, addr string, tailscale bool, configPath, rpcURL string) int {
+	exe, err := os.Executable()
+	if err != nil || strings.Contains(exe, "/go-build") {
+		exe = "/usr/local/bin/aegis"
+	}
+	var execArgs []string
+	execArgs = append(execArgs, exe, "serve", "-addr", addr)
+	if tailscale {
+		execArgs = append(execArgs, "-tailscale")
+	}
+	if strings.TrimSpace(configPath) != "" {
+		execArgs = append(execArgs, "-config", configPath)
+	}
+	if strings.TrimSpace(rpcURL) != "" {
+		execArgs = append(execArgs, "-rpc", rpcURL)
+	}
+
+	fmt.Fprintf(stdout, `[Unit]
+Description=Aegis Gno.land Onyx Security Explorer
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%s
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+`, strings.Join(execArgs, " "))
 	return 0
 }
 

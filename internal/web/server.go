@@ -22,6 +22,9 @@ import (
 //go:embed static/index.html
 var indexHTML []byte
 
+//go:embed static/logo.png
+var logoPNG []byte
+
 const (
 	maxSourceRequestBytes = 2 << 20 // 2 MiB
 	maxRealmRequestBytes  = 64 << 10
@@ -71,6 +74,8 @@ func newHandler(engine *analyzer.Engine, cfg config.Config, customFetcher FetchF
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
+	mux.HandleFunc("/logo.png", s.handleLogo)
+	mux.HandleFunc("/favicon.ico", s.handleLogo)
 	mux.HandleFunc("/api/rules", s.handleRules)
 	mux.HandleFunc("/api/scan/source", s.handleScanSource)
 	mux.HandleFunc("/api/scan/realm", s.handleScanRealm)
@@ -133,6 +138,20 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(indexHTML)
+	}
+}
+
+func (s *server) handleLogo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(logoPNG)
 	}
 }
 
