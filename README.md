@@ -47,6 +47,30 @@ aegis serve -tailscale -systemd | sudo tee /etc/systemd/system/aegis.service
 sudo systemctl daemon-reload && sudo systemctl enable --now aegis
 ```
 
+## Updating
+
+Update the CLI binary:
+
+```bash
+# Installed via Go
+go install github.com/elangrr/aegis/cmd/aegis@latest
+
+# Or from a local git clone
+cd aegis && git pull && go build -o /usr/local/bin/aegis ./cmd/aegis
+```
+
+Restart the background server after updating:
+
+```bash
+# Detached mode
+aegis server -stop && aegis server -tailscale -workspace ~/realms -d
+
+# Systemd service
+sudo systemctl restart aegis
+```
+
+On-chain realm updates: deployed Gno realm code is immutable at its path. Publish code changes to a new versioned path (such as `gno.land/r/fluxen/aegis/v2`) and pass `-registry` to `aegis attest`.
+
 ## Commands
 
 | Command | Purpose |
