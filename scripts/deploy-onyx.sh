@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deploy helper for the on-chain Aegis Registry realm (gno.land/r/fluxen/aegis).
+# Deploy helper for the on-chain Aegis Registry realm (gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis).
 # Never hardcodes keys or mnemonics. By default, runs tests, scans the realm
 # with aegis, and prints the gnokey command without broadcasting.
 #
 # Usage:
 #   ./scripts/deploy-onyx.sh
-#   KEY_NAME=mykey CHAIN_ID=onyx ./scripts/deploy-onyx.sh --broadcast
+#   KEY_NAME=mykey ./scripts/deploy-onyx.sh --broadcast
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PKG_DIR="${PKG_DIR:-./realm/r/fluxen/aegis}"
-PKG_PATH="${PKG_PATH:-gno.land/r/fluxen/aegis}"
-RPC_URL="${RPC_URL:-https://rpc.gno.land:443}"
+PKG_PATH="${PKG_PATH:-gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis}"
+REMOTE="${REMOTE:-https://rpc.onyx.testnets.gno.land:443}"
+RPC_URL="${RPC_URL:-${REMOTE}}"
 GAS_FEE="${GAS_FEE:-1000000ugnot}"
 GAS_WANTED="${GAS_WANTED:-5000000}"
 KEY_NAME="${KEY_NAME:-}"
-CHAIN_ID="${CHAIN_ID:-}"
+CHAIN_ID="${CHAIN_ID:-onyx}"
 BROADCAST=false
 
 for arg in "$@"; do
@@ -29,12 +30,13 @@ for arg in "$@"; do
 Usage: ./scripts/deploy-onyx.sh [--broadcast]
 
 Runs gno tests and aegis static analysis against ./realm/r/fluxen/aegis, then
-prints the gnokey maketx addpkg command to deploy gno.land/r/fluxen/aegis.
+prints the gnokey maketx addpkg command to deploy gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis.
 
 Environment variables:
   KEY_NAME    gnokey account name (required with --broadcast)
-  CHAIN_ID    target Gno.land chain ID (required with --broadcast)
-  RPC_URL     Tendermint2 RPC endpoint (default: https://rpc.gno.land:443)
+  CHAIN_ID    target Gno.land chain ID (default: onyx)
+  REMOTE      Tendermint2 RPC endpoint (default: https://rpc.onyx.testnets.gno.land:443)
+  RPC_URL     Alias overriding REMOTE (default: $REMOTE)
   GAS_FEE     transaction gas fee (default: 1000000ugnot)
   GAS_WANTED  transaction gas limit (default: 5000000)
 EOF
@@ -65,7 +67,7 @@ else
 fi
 
 DISPLAY_KEY="${KEY_NAME:-<your-key>}"
-DISPLAY_CHAIN="${CHAIN_ID:-<onyx-chain-id>}"
+DISPLAY_CHAIN="${CHAIN_ID:-onyx}"
 
 echo ""
 echo "==> Deploy command for ${PKG_PATH}:"
@@ -107,5 +109,5 @@ if [[ "${BROADCAST}" == "true" ]]; then
     "${KEY_NAME}"
 else
   echo ""
-  echo "Dry run complete. Re-run with KEY_NAME=<name> CHAIN_ID=<chain-id> ./scripts/deploy-onyx.sh --broadcast to deploy."
+  echo "Dry run complete. Re-run with KEY_NAME=<name> ./scripts/deploy-onyx.sh --broadcast to deploy."
 fi

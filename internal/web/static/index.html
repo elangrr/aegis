@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>aegis — Gno.land Onyx Security Explorer &amp; Static Analyzer</title>
-<link rel="icon" type="image/png" href="/logo.png">
+<link rel="icon" type="image/png" href="./logo.png">
 <style>
   :root {
     --bg: #090d12;
@@ -1328,7 +1328,7 @@
 <body>
   <header>
     <div class="brand">
-      <img src="/logo.png" alt="aegis" class="brand-logo">
+      <img src="./logo.png" alt="aegis" class="brand-logo">
       <div>
         <h1>aegis <span class="brand-sub">Onyx Security Explorer &amp; Static Analyzer</span></h1>
       </div>
@@ -1747,6 +1747,386 @@ func Render(path string) string {
 
   const SEV_RANK = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
   const AUTO_FIXABLE_RULES = new Set(["AEG001", "AEG003", "AEG005", "AEG006", "AEG007", "AEG008", "AEG009"]);
+  const DEFAULT_RPC_URL = "https://rpc.onyx.testnets.gno.land:443";
+
+  // ---- Static / GitHub Pages WASM Runtime & Direct RPC Adapter ----
+  let staticMode = false;
+  let backendInitPromise = null;
+  let prefetchedRules = null;
+  const staticExplorerCache = new Map();
+
+  function makeJsonResponse(data, status = 200) {
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => data,
+    };
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing) {
+        if (typeof window.Go === "function") {
+          resolve();
+          return;
+        }
+        existing.addEventListener("load", () => resolve(), { once: true });
+        existing.addEventListener("error", () => reject(new Error(`Failed to load ${src}`)), { once: true });
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error(`Failed to load ${src}`));
+      document.head.appendChild(script);
+    });
+  }
+
+  async function initWasm() {
+    if (window.aegisWasm) return;
+    if (typeof window.Go !== "function") {
+      await loadScriptOnce("./wasm_exec.js");
+    }
+    if (typeof window.Go !== "function") {
+      throw new Error("Go WASM runtime (wasm_exec.js) did not initialize");
+    }
+
+    const go = new window.Go();
+    let instantiated;
+    if (typeof WebAssembly.instantiateStreaming === "function") {
+      try {
+        instantiated = await WebAssembly.instantiateStreaming(fetch("./aegis.wasm"), go.importObject);
+      } catch (_) {
+        const resp = await fetch("./aegis.wasm");
+        if (!resp.ok) throw new Error(`Failed to fetch aegis.wasm (HTTP ${resp.status})`);
+        const buf = await resp.arrayBuffer();
+        instantiated = await WebAssembly.instantiate(buf, go.importObject);
+      }
+    } else {
+      const resp = await fetch("./aegis.wasm");
+      if (!resp.ok) throw new Error(`Failed to fetch aegis.wasm (HTTP ${resp.status})`);
+      const buf = await resp.arrayBuffer();
+      instantiated = await WebAssembly.instantiate(buf, go.importObject);
+    }
+
+    go.run(instantiated.instance);
+
+    const deadline = Date.now() + 5000;
+    while (!window.aegisWasm && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    if (!window.aegisWasm) {
+      throw new Error("aegis WASM module did not register window.aegisWasm");
+    }
+  }
+
+  function ensureBackendMode() {
+    if (backendInitPromise) return backendInitPromise;
+    backendInitPromise = (async () => {
+      if (window.location.hostname.endsWith("github.io")) {
+        staticMode = true;
+        await initWasm();
+        return;
+      }
+      try {
+        const probe = await fetch("/api/rules");
+        const ct = (probe.headers.get("content-type") || "").toLowerCase();
+        if (probe.ok && ct.includes("application/json")) {
+          const parsed = await probe.json();
+          if (Array.isArray(parsed)) {
+            prefetchedRules = parsed;
+            staticMode = false;
+            return;
+          }
+        }
+      } catch (_) {
+        // Fall through to static WASM mode.
+      }
+      staticMode = true;
+      await initWasm();
+    })().catch((err) => {
+      backendInitPromise = null;
+      throw err;
+    });
+    return backendInitPromise;
+  }
+
+  function encodeUTF8Base64(str) {
+    const bytes = new TextEncoder().encode(String(str));
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin);
+  }
+
+  function decodeBase64UTF8(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+
+  function normalizeRealmPathJS(raw) {
+    let p = String(raw || "").trim();
+    if (!p) throw new Error("realm path must not be empty");
+    const lower = p.toLowerCase();
+    if (lower.startsWith("https://")) p = p.slice("https://".length);
+    else if (lower.startsWith("http://")) p = p.slice("http://".length);
+    p = p.replace(/^\/+|\/+$/g, "");
+    if (!p) throw new Error("realm path must not be empty");
+    if (p.includes("..") || /[ \t\r\n\\?#]/.test(p)) {
+      throw new Error(`invalid realm path "${raw}"`);
+    }
+    if (p.startsWith("r/") || p.startsWith("p/")) {
+      p = "gno.land/" + p;
+    }
+    const segments = p.split("/");
+    if (segments.length >= 3 && segments[0].toLowerCase().endsWith(".gno.land") && (segments[1] === "r" || segments[1] === "p")) {
+      segments[0] = "gno.land";
+      p = segments.join("/");
+    }
+    if (segments.length < 2) {
+      throw new Error(`invalid realm path "${raw}": expected at least domain and package path`);
+    }
+    for (const seg of segments) {
+      if (!seg || seg === "." || seg === "..") {
+        throw new Error(`invalid realm path "${raw}": empty or relative segment`);
+      }
+    }
+    return p;
+  }
+
+  function normalizeRPCURLJS(raw) {
+    let u = String(raw || "").trim() || DEFAULT_RPC_URL;
+    u = u.replace(/\/+$/, "");
+    let parsed;
+    try {
+      parsed = new URL(u);
+    } catch (err) {
+      throw new Error(`invalid rpc url "${raw}": ${err.message || err}`);
+    }
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.host) {
+      throw new Error(`invalid rpc url "${raw}": must use http or https with a host`);
+    }
+    return u;
+  }
+
+  function parseGnoListingJS(listing) {
+    const lines = String(listing || "").split("\n");
+    const seen = new Set();
+    const out = [];
+    for (const line of lines) {
+      const name = line.replace(/\r$/, "").trim();
+      if (!name || !name.endsWith(".gno")) continue;
+      if (name.includes("..") || name.includes("/") || name.includes("\\")) continue;
+      if (seen.has(name)) continue;
+      seen.add(name);
+      out.push(name);
+      if (out.length >= 64) break;
+    }
+    return out;
+  }
+
+  async function abciQueryFileJS(rpcURL, dataPath) {
+    const params = new URLSearchParams({
+      path: '"vm/qfile"',
+      data: `"${encodeUTF8Base64(dataPath)}"`,
+    });
+    const endpoint = `${rpcURL}/abci_query?${params.toString()}`;
+    const resp = await fetch(endpoint, { headers: { Accept: "application/json" } });
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => "");
+      throw new Error(`rpc returned HTTP ${resp.status}: ${text.trim()}`);
+    }
+    const rpcResp = await resp.json();
+    if (rpcResp.error) {
+      const msg = rpcResp.error.data
+        ? `${rpcResp.error.message}: ${rpcResp.error.data}`
+        : rpcResp.error.message;
+      throw new Error(`rpc error (${rpcResp.error.code}): ${msg}`);
+    }
+    const r = rpcResp && rpcResp.result && rpcResp.result.response;
+    if (!r) throw new Error("rpc response missing result.response");
+    if (r.code && r.code !== 0) {
+      throw new Error(`abci query failed (code ${r.code}): ${r.log || ""}`);
+    }
+    let b64 = "";
+    if (r.ResponseBase) {
+      if (r.ResponseBase.Error !== undefined && r.ResponseBase.Error !== null) {
+        const errStr = typeof r.ResponseBase.Error === "string"
+          ? r.ResponseBase.Error
+          : JSON.stringify(r.ResponseBase.Error);
+        if (errStr && errStr !== "null") {
+          throw new Error(`abci query error: ${errStr}`);
+        }
+      }
+      b64 = r.ResponseBase.Data || "";
+    }
+    if (!b64) b64 = r.value || "";
+    if (!b64) throw new Error(`empty abci response data for "${dataPath}"`);
+    return decodeBase64UTF8(b64);
+  }
+
+  async function fetchRealmViaRPC(realmPath, rpcURL) {
+    const normPath = normalizeRealmPathJS(realmPath);
+    const normRPC = normalizeRPCURLJS(rpcURL);
+    const listing = await abciQueryFileJS(normRPC, normPath);
+    const filenames = parseGnoListingJS(listing);
+    if (filenames.length === 0) {
+      throw new Error(`no .gno files found in realm "${normPath}"`);
+    }
+    const files = {};
+    for (const name of filenames) {
+      files[name] = await abciQueryFileJS(normRPC, `${normPath}/${name}`);
+    }
+    return { realmPath: normPath, rpcURL: normRPC, files };
+  }
+
+  function callWasmJSON(fnName, arg) {
+    if (!window.aegisWasm || typeof window.aegisWasm[fnName] !== "function") {
+      return makeJsonResponse({ error: `WASM runtime not ready (${fnName})` }, 503);
+    }
+    try {
+      const raw = arg === undefined ? window.aegisWasm[fnName]() : window.aegisWasm[fnName](arg);
+      const data = JSON.parse(raw);
+      if (data && !Array.isArray(data) && typeof data.error === "string" && data.error) {
+        return makeJsonResponse(data, 400);
+      }
+      return makeJsonResponse(data, 200);
+    } catch (err) {
+      return makeJsonResponse({ error: err.message || String(err) }, 500);
+    }
+  }
+
+  function listStaticExplorerSummaries() {
+    const out = Array.from(staticExplorerCache.values());
+    out.sort((a, b) => {
+      const sa = (a.score && typeof a.score.score === "number") ? a.score.score : 0;
+      const sb = (b.score && typeof b.score.score === "number") ? b.score.score : 0;
+      if (sa !== sb) return sa - sb;
+      return String(a.realm_path || "").localeCompare(String(b.realm_path || ""));
+    });
+    return out;
+  }
+
+  async function apiFetch(url, options = {}) {
+    await ensureBackendMode();
+    if (!staticMode) {
+      if (url === "/api/rules" && (!options.method || options.method === "GET") && prefetchedRules !== null) {
+        const cached = prefetchedRules;
+        prefetchedRules = null;
+        return makeJsonResponse(cached, 200);
+      }
+      return fetch(url, options);
+    }
+
+    const pathname = url.split("?")[0];
+    const bodyStr = typeof options.body === "string" ? options.body : "";
+
+    if (pathname === "/api/rules") {
+      return callWasmJSON("rules");
+    }
+    if (pathname === "/api/scan/source") {
+      return callWasmJSON("scanSource", bodyStr);
+    }
+    if (pathname === "/api/scan/files") {
+      return callWasmJSON("scanFiles", bodyStr);
+    }
+    if (pathname === "/api/fix") {
+      return callWasmJSON("fix", bodyStr);
+    }
+    if (pathname === "/api/attest/payload") {
+      return callWasmJSON("attest", bodyStr);
+    }
+    if (pathname === "/api/workspace/list") {
+      return makeJsonResponse({
+        enabled: false,
+        root: "",
+        current: "",
+        parent: "",
+        entries: [],
+      }, 200);
+    }
+    if (pathname === "/api/workspace/scan") {
+      return makeJsonResponse({
+        error: "Workspace scanning is disabled in static mode; run aegis serve locally with -workspace <dir>.",
+      }, 403);
+    }
+    if (pathname === "/api/explorer") {
+      return makeJsonResponse({
+        realms: listStaticExplorerSummaries(),
+        featured: [],
+        rpc_url: DEFAULT_RPC_URL,
+        registry_path: state.registryPath,
+      }, 200);
+    }
+    if (pathname === "/api/scan/realm") {
+      try {
+        const req = JSON.parse(bodyStr || "{}");
+        if (!String(req.realm_path || "").trim()) {
+          return makeJsonResponse({ error: "realm_path is required" }, 400);
+        }
+        const fetched = await fetchRealmViaRPC(req.realm_path, req.rpc_url);
+        return callWasmJSON("scanFiles", JSON.stringify({
+          target: fetched.realmPath,
+          files: fetched.files,
+          min_severity: req.min_severity || "",
+          rpc_url: fetched.rpcURL,
+        }));
+      } catch (err) {
+        return makeJsonResponse({ error: `fetch realm failed: ${err.message || err}` }, 502);
+      }
+    }
+    if (pathname === "/api/explorer/audit") {
+      try {
+        const req = JSON.parse(bodyStr || "{}");
+        if (!String(req.realm_path || "").trim()) {
+          return makeJsonResponse({ error: "realm_path is required" }, 400);
+        }
+        const fetched = await fetchRealmViaRPC(req.realm_path, req.rpc_url);
+        const scanResp = callWasmJSON("scanFiles", JSON.stringify({
+          target: fetched.realmPath,
+          files: fetched.files,
+          rpc_url: fetched.rpcURL,
+        }));
+        const scanData = await scanResp.json();
+        if (!scanResp.ok) {
+          return makeJsonResponse(scanData, scanResp.status);
+        }
+        const summary = {
+          realm_path: fetched.realmPath,
+          rpc_url: fetched.rpcURL,
+          source_hash: scanData.source_hash,
+          score: scanData.score,
+          files_scanned: (scanData.result && scanData.result.files_scanned) || Object.keys(fetched.files).length,
+          findings: (scanData.result && scanData.result.findings) || [],
+          files: scanData.files || fetched.files,
+          audited_at: new Date().toISOString(),
+        };
+        staticExplorerCache.set(fetched.realmPath, summary);
+        return makeJsonResponse({
+          ...summary,
+          attestation: scanData.attestation,
+          gnokey_cmd: scanData.gnokey_cmd,
+          adena_payload: scanData.adena_payload,
+        }, 200);
+      } catch (err) {
+        return makeJsonResponse({ error: `audit realm failed: ${err.message || err}` }, 502);
+      }
+    }
+    if (pathname === "/api/ai/review") {
+      return makeJsonResponse({
+        error: "AI Deep Review requires running aegis serve locally.",
+      }, 501);
+    }
+
+    return makeJsonResponse({ error: `Unsupported static endpoint: ${pathname}` }, 404);
+  }
 
   const state = {
     activeTab: "explorer",
@@ -2243,7 +2623,7 @@ func Render(path string) string {
 
   async function loadExplorer() {
     try {
-      const resp = await fetch("/api/explorer");
+      const resp = await apiFetch("/api/explorer");
       if (!resp.ok) return;
       const data = await resp.json();
       state.explorerRealms = Array.isArray(data.realms) ? data.realms : [];
@@ -2269,7 +2649,7 @@ func Render(path string) string {
     showError("");
 
     try {
-      const resp = await fetch("/api/explorer/audit", {
+      const resp = await apiFetch("/api/explorer/audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2306,7 +2686,7 @@ func Render(path string) string {
 
     for (const realmPath of targets) {
       try {
-        const resp = await fetch("/api/explorer/audit", {
+        const resp = await apiFetch("/api/explorer/audit", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ realm_path: realmPath, rpc_url: rpc }),
@@ -2374,7 +2754,7 @@ func Render(path string) string {
     try {
       const filename = $("filenameInput").value.trim() || "realm.gno";
       const source = $("sourceInput").value;
-      const resp = await fetch("/api/scan/source", {
+      const resp = await apiFetch("/api/scan/source", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2446,7 +2826,7 @@ func Render(path string) string {
     btn.disabled = true;
     btn.textContent = "Scanning...";
     try {
-      const resp = await fetch("/api/scan/files", {
+      const resp = await apiFetch("/api/scan/files", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2757,7 +3137,7 @@ func Render(path string) string {
     if (annotFixAllBtn) annotFixAllBtn.disabled = true;
 
     try {
-      const resp = await fetch("/api/fix", {
+      const resp = await apiFetch("/api/fix", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2851,7 +3231,7 @@ func Render(path string) string {
     try {
       const names = Object.keys(state.activeFiles || {});
       if (names.length > 1) {
-        const resp = await fetch("/api/scan/files", {
+        const resp = await apiFetch("/api/scan/files", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -2874,7 +3254,7 @@ func Render(path string) string {
           });
         }
       } else {
-        const resp = await fetch("/api/scan/source", {
+        const resp = await apiFetch("/api/scan/source", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -3016,7 +3396,7 @@ func Render(path string) string {
   async function fetchWorkspaceList(relPath = "") {
     try {
       const qs = relPath ? `?path=${encodeURIComponent(relPath)}` : "";
-      const resp = await fetch("/api/workspace/list" + qs);
+      const resp = await apiFetch("/api/workspace/list" + qs);
       if (!resp.ok) {
         const errData = await resp.json().catch(() => ({}));
         throw new Error(errData.error || `HTTP ${resp.status}`);
@@ -3106,7 +3486,7 @@ func Render(path string) string {
     showError("");
 
     try {
-      const resp = await fetch("/api/workspace/scan", {
+      const resp = await apiFetch("/api/workspace/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -3162,7 +3542,7 @@ func Render(path string) string {
     showError("");
 
     try {
-      const resp = await fetch("/api/scan/realm", {
+      const resp = await apiFetch("/api/scan/realm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -3223,7 +3603,7 @@ func Render(path string) string {
     if (!state.lastResult || Object.keys(state.activeFiles).length === 0) return;
 
     try {
-      const resp = await fetch("/api/attest/payload", {
+      const resp = await apiFetch("/api/attest/payload", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -3364,7 +3744,7 @@ func Render(path string) string {
 
   async function loadRules() {
     try {
-      const resp = await fetch("/api/rules");
+      const resp = await apiFetch("/api/rules");
       if (!resp.ok) return;
       const rules = await resp.json();
       state.rules = Array.isArray(rules) ? rules : [];
@@ -3489,7 +3869,7 @@ func Render(path string) string {
         ? state.lastResult.findings
         : [];
 
-      const resp = await fetch("/api/ai/review", {
+      const resp = await apiFetch("/api/ai/review", {
         method: "POST",
         headers,
         body: JSON.stringify({

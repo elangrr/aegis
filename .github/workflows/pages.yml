@@ -1,0 +1,64 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build WASM bundle
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o dist/aegis.wasm ./cmd/aegis-wasm
+          GOROOT_DIR="$(go env GOROOT)"
+          if [ -f "$GOROOT_DIR/misc/wasm/wasm_exec.js" ]; then
+            cp "$GOROOT_DIR/misc/wasm/wasm_exec.js" dist/wasm_exec.js
+          elif [ -f "$GOROOT_DIR/lib/wasm/wasm_exec.js" ]; then
+            cp "$GOROOT_DIR/lib/wasm/wasm_exec.js" dist/wasm_exec.js
+          else
+            echo "wasm_exec.js not found in $GOROOT_DIR" >&2
+            exit 1
+          fi
+          cp internal/web/static/index.html dist/index.html
+          cp internal/web/static/logo.png dist/logo.png
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

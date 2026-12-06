@@ -255,7 +255,7 @@ func TestFormatGnokeyCommand(t *testing.T) {
 		"-gas-fee 1000000ugnot",
 		"-gas-wanted 5000000",
 		"-broadcast",
-		"-remote https://rpc.gno.land:443",
+		"-remote https://rpc.onyx.testnets.gno.land:443",
 		"'<your-key>'",
 	}
 	for _, part := range expectedParts {
@@ -511,7 +511,7 @@ func TestQueryOnChainAttestation_NotFound(t *testing.T) {
 }
 
 func TestQueryOnChainAttestation_Errors(t *testing.T) {
-	if _, err := QueryOnChainAttestation(context.Background(), "https://rpc.gno.land:443", "", ""); err == nil {
+	if _, err := QueryOnChainAttestation(context.Background(), "https://rpc.onyx.testnets.gno.land:443", "", ""); err == nil {
 		t.Fatal("expected error for empty realmPath")
 	}
 
