@@ -1,0 +1,75 @@
+name: aegis
+description: Run aegis static security analysis on Gno smart contracts (.gno)
+
+inputs:
+  path:
+    description: Target file or directory to scan
+    required: false
+    default: "."
+  config:
+    description: Path to a .aegis.toml config file
+    required: false
+    default: ""
+  format:
+    description: Output format printed to workflow logs (text, json, or sarif)
+    required: false
+    default: "text"
+  fail-on:
+    description: Minimum severity to fail the run (info, low, medium, high, critical, or none)
+    required: false
+    default: "high"
+  sarif-file:
+    description: Optional file path to write SARIF 2.1.0 output for GitHub Code Scanning
+    required: false
+    default: ""
+  go-version:
+    description: Go version used to build aegis
+    required: false
+    default: "1.22"
+
+outputs:
+  sarif-file:
+    description: Path to the generated SARIF 2.1.0 file when sarif-file input is set
+    value: ${{ steps.scan.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: ${{ inputs.go-version }}
+
+    - name: Build aegis
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        BIN_PATH: ${{ runner.temp }}/aegis
+      run: |
+        set -euo pipefail
+        (cd "$ACTION_PATH" && go build -o "$BIN_PATH" ./cmd/aegis)
+
+    - name: Run aegis scan
+      id: scan
+      shell: bash
+      env:
+        BIN_PATH: ${{ runner.temp }}/aegis
+        SCAN_PATH: ${{ inputs.path }}
+        SCAN_CONFIG: ${{ inputs.config }}
+        SCAN_FORMAT: ${{ inputs.format }}
+        SCAN_FAIL_ON: ${{ inputs.fail-on }}
+        SARIF_FILE: ${{ inputs.sarif-file }}
+      run: |
+        set -euo pipefail
+        common_args=()
+        if [[ -n "$SCAN_CONFIG" ]]; then
+          common_args+=(-config "$SCAN_CONFIG")
+        fi
+
+        if [[ -n "$SARIF_FILE" ]]; then
+          mkdir -p "$(dirname "$SARIF_FILE")"
+          "$BIN_PATH" scan "${common_args[@]}" -format sarif -fail-on none "$SCAN_PATH" > "$SARIF_FILE"
+          echo "sarif-file=$SARIF_FILE" >> "$GITHUB_OUTPUT"
+        fi
+
+        "$BIN_PATH" scan "${common_args[@]}" -format "$SCAN_FORMAT" -fail-on "$SCAN_FAIL_ON" "$SCAN_PATH"

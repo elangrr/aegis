@@ -1,0 +1,292 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/elangrr/aegis/internal/analyzer"
+	"github.com/elangrr/aegis/internal/config"
+)
+
+type testRule struct {
+	meta analyzer.RuleMetadata
+	line int
+}
+
+func (r testRule) Meta() analyzer.RuleMetadata { return r.meta }
+
+func (r testRule) Check(ctx *analyzer.FileContext) []analyzer.Finding {
+	return []analyzer.Finding{{
+		RuleID:     r.meta.ID,
+		Title:      r.meta.Title,
+		Category:   r.meta.Category,
+		Severity:   r.meta.Severity,
+		File:       ctx.Path,
+		Line:       r.line,
+		Column:     1,
+		EndLine:    r.line,
+		Message:    r.meta.Description,
+		Suggestion: r.meta.Suggestion,
+		Snippet:    ctx.LineText(r.line),
+	}}
+}
+
+func sampleTestRules() []analyzer.Rule {
+	return []analyzer.Rule{
+		testRule{
+			meta: analyzer.RuleMetadata{
+				ID:          "AEG001",
+				Title:       "Missing auth",
+				Category:    "auth",
+				Severity:    analyzer.SeverityHigh,
+				Description: "Exported function lacks caller check.",
+				Suggestion:  "Check runtime.PreviousRealm().Address().",
+			},
+			line: 3,
+		},
+		testRule{
+			meta: analyzer.RuleMetadata{
+				ID:          "AEG005",
+				Title:       "Unbounded loop",
+				Category:    "dos",
+				Severity:    analyzer.SeverityMedium,
+				Description: "Loop has no bound.",
+				Suggestion:  "Add pagination.",
+			},
+			line: 4,
+		},
+	}
+}
+
+func writeSampleGno(t *testing.T, dir string) string {
+	t.Helper()
+	p := filepath.Join(dir, "vault.gno")
+	src := "package vault\n\nfunc SetOwner() {\n\tfor i := 0; i < 10; i++ {}\n}\n"
+	if err := os.WriteFile(p, []byte(src), 0644); err != nil {
+		t.Fatalf("write sample gno: %v", err)
+	}
+	return p
+}
+
+func TestRunVersion(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"version"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected exit 0, got %d (stderr: %s)", code, stderr.String())
+	}
+	if strings.TrimSpace(stdout.String()) != "aegis v0.1.0" {
+		t.Fatalf("unexpected version output: %q", stdout.String())
+	}
+}
+
+func TestRunInit(t *testing.T) {
+	origDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	tmp := t.TempDir()
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origDir) })
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"init"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("first init failed with code %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), ".aegis.toml") {
+		t.Errorf("expected confirmation in stdout, got %q", stdout.String())
+	}
+
+	if _, err := config.Load(filepath.Join(tmp, ".aegis.toml")); err != nil {
+		t.Fatalf("generated .aegis.toml failed to parse: %v", err)
+	}
+
+	// Second init must refuse to overwrite.
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"init"}, &stdout, &stderr)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit when .aegis.toml already exists")
+	}
+	if !strings.Contains(stderr.String(), "already exists") {
+		t.Errorf("expected already exists message, got %q", stderr.String())
+	}
+}
+
+func TestRunRules(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := runWithRules([]string{"rules"}, &stdout, &stderr, sampleTestRules())
+	if code != 0 {
+		t.Fatalf("rules text failed (%d): %s", code, stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{"ID", "SEVERITY", "CATEGORY", "DESCRIPTION", "AEG001", "high", "auth", "AEG005", "medium", "dos"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rules text output missing %q:\n%s", want, out)
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = runWithRules([]string{"rules", "-format", "json"}, &stdout, &stderr, sampleTestRules())
+	if code != 0 {
+		t.Fatalf("rules json failed (%d): %s", code, stderr.String())
+	}
+	var decoded []analyzer.RuleMetadata
+	if err := json.Unmarshal(stdout.Bytes(), &decoded); err != nil {
+		t.Fatalf("invalid rules JSON: %v", err)
+	}
+	if len(decoded) != 2 || decoded[0].ID != "AEG001" || decoded[1].ID != "AEG005" {
+		t.Fatalf("unexpected decoded rules: %+v", decoded)
+	}
+}
+
+func TestRunScanFailOnThresholds(t *testing.T) {
+	tmp := t.TempDir()
+	target := writeSampleGno(t, tmp)
+	testRules := sampleTestRules() // produces high (AEG001) and medium (AEG005)
+
+	cases := []struct {
+		name     string
+		args     []string
+		wantCode int
+	}{
+		{
+			name:     "default fail-on high triggers exit 1",
+			args:     []string{"scan", target},
+			wantCode: 1,
+		},
+		{
+			name:     "fail-on critical passes when max is high",
+			args:     []string{"scan", "-fail-on", "critical", target},
+			wantCode: 0,
+		},
+		{
+			name:     "fail-on none never fails",
+			args:     []string{"scan", "-fail-on", "none", target},
+			wantCode: 0,
+		},
+		{
+			name:     "min-severity critical filters all findings so fail-on high passes",
+			args:     []string{"scan", "-min-severity", "critical", "-fail-on", "high", target},
+			wantCode: 0,
+		},
+		{
+			name:     "fail-on medium triggers exit 1",
+			args:     []string{"scan", "-fail-on", "medium", target},
+			wantCode: 1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			got := runWithRules(tc.args, &stdout, &stderr, testRules)
+			if got != tc.wantCode {
+				t.Fatalf("args %v: expected exit %d, got %d (stderr: %s)", tc.args, tc.wantCode, got, stderr.String())
+			}
+		})
+	}
+}
+
+func TestRunScanSARIF(t *testing.T) {
+	tmp := t.TempDir()
+	target := writeSampleGno(t, tmp)
+
+	var stdout, stderr bytes.Buffer
+	code := runWithRules([]string{"scan", "-format", "sarif", "-fail-on", "none", target}, &stdout, &stderr, sampleTestRules())
+	if code != 0 {
+		t.Fatalf("scan sarif failed (%d): %s", code, stderr.String())
+	}
+
+	var parsed struct {
+		Schema  string `json:"$schema"`
+		Version string `json:"version"`
+		Runs    []struct {
+			Tool struct {
+				Driver struct {
+					Name  string `json:"name"`
+					Rules []struct {
+						ID string `json:"id"`
+					} `json:"rules"`
+				} `json:"driver"`
+			} `json:"tool"`
+			Results []struct {
+				RuleID string `json:"ruleId"`
+				Level  string `json:"level"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+		t.Fatalf("invalid SARIF JSON: %v\noutput:\n%s", err, stdout.String())
+	}
+	if parsed.Version != "2.1.0" || parsed.Schema != "https://json.schemastore.org/sarif-2.1.0.json" {
+		t.Fatalf("unexpected SARIF header: version=%q schema=%q", parsed.Version, parsed.Schema)
+	}
+	if len(parsed.Runs) != 1 || parsed.Runs[0].Tool.Driver.Name != "aegis" {
+		t.Fatalf("unexpected SARIF runs: %+v", parsed.Runs)
+	}
+	if len(parsed.Runs[0].Results) != 2 {
+		t.Fatalf("expected 2 SARIF results, got %d", len(parsed.Runs[0].Results))
+	}
+	if parsed.Runs[0].Results[0].Level != "error" || parsed.Runs[0].Results[1].Level != "warning" {
+		t.Fatalf("unexpected SARIF levels: %+v", parsed.Runs[0].Results)
+	}
+}
+
+func TestRunScanWithConfig(t *testing.T) {
+	tmp := t.TempDir()
+	target := writeSampleGno(t, tmp)
+	cfgPath := filepath.Join(tmp, "custom.toml")
+	cfgData := "disabled_rules = [\"AEG001\"]\nmin_severity = \"medium\"\n"
+	if err := os.WriteFile(cfgPath, []byte(cfgData), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	// With AEG001 (high) disabled, only AEG005 (medium) remains, so -fail-on high exits 0.
+	code := runWithRules([]string{"scan", "-config", cfgPath, "-format", "json", "-fail-on", "high", target}, &stdout, &stderr, sampleTestRules())
+	if code != 0 {
+		t.Fatalf("expected exit 0 after disabling AEG001, got %d (stderr: %s)", code, stderr.String())
+	}
+	var res analyzer.Result
+	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if len(res.Findings) != 1 || res.Findings[0].RuleID != "AEG005" {
+		t.Fatalf("expected only AEG005, got %+v", res.Findings)
+	}
+}
+
+func TestRunScanLocalDefaultEngine(t *testing.T) {
+	tmp := t.TempDir()
+	target := writeSampleGno(t, tmp)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"scan", "-fail-on", "none", target}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected exit 0 with -fail-on none, got %d (stderr: %s)", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "files scanned") {
+		t.Errorf("expected summary in stdout, got:\n%s", stdout.String())
+	}
+}
+
+func TestExampleConfigParses(t *testing.T) {
+	cfg, err := config.Load(filepath.Join("..", "..", ".aegis.example.toml"))
+	if err != nil {
+		t.Fatalf("load .aegis.example.toml: %v", err)
+	}
+	if cfg.MinSeverity != analyzer.SeverityInfo {
+		t.Errorf("expected min_severity info, got %q", cfg.MinSeverity)
+	}
+	if cfg.RPCURL != "https://rpc.gno.land:443" {
+		t.Errorf("unexpected rpc_url %q", cfg.RPCURL)
+	}
+}

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/elangrr/gnolint/internal/analyzer"
+	"github.com/elangrr/aegis/internal/analyzer"
 )
 
 // Config controls which rules run, severity overrides, and file exclusions.
@@ -19,7 +19,7 @@ type Config struct {
 	SeverityOverrides map[string]analyzer.Severity `json:"severity_overrides"`
 }
 
-// Default returns sensible defaults for gnolint.
+// Default returns sensible defaults for aegis.
 func Default() Config {
 	return Config{
 		MinSeverity:       analyzer.SeverityInfo,
@@ -77,7 +77,7 @@ func (c Config) IsExcluded(path string) bool {
 	return false
 }
 
-// Load reads and parses a .gnolint.toml file from disk.
+// Load reads and parses a .aegis.toml file from disk.
 func Load(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -86,7 +86,7 @@ func Load(path string) (Config, error) {
 	return Parse(string(data))
 }
 
-// Parse parses a minimal TOML subset for .gnolint.toml without external dependencies.
+// Parse parses a minimal TOML subset for .aegis.toml without external dependencies.
 func Parse(raw string) (Config, error) {
 	cfg := Default()
 	section := ""
@@ -120,7 +120,7 @@ func Parse(raw string) (Config, error) {
 		}
 
 		switch section {
-		case "", "gnolint", "general":
+		case "", "aegis", "general":
 			if err := applyTopKey(&cfg, key, val, i+1); err != nil {
 				return Config{}, err
 			}

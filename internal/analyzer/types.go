@@ -78,7 +78,7 @@ type RuleMetadata struct {
 	Suggestion  string   `json:"suggestion"`
 }
 
-// Rule is implemented by every static check in gnolint.
+// Rule is implemented by every static check in aegis.
 type Rule interface {
 	Meta() RuleMetadata
 	Check(ctx *FileContext) []Finding

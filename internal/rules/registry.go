@@ -1,8 +1,8 @@
 package rules
 
-import "github.com/elangrr/gnolint/internal/analyzer"
+import "github.com/elangrr/aegis/internal/analyzer"
 
-// All returns every built-in gnolint security rule.
+// All returns every built-in aegis security rule.
 func All() []analyzer.Rule {
 	var all []analyzer.Rule
 	all = append(all, AuthRules()...)

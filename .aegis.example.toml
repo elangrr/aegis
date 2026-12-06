@@ -1,0 +1,26 @@
+# aegis configuration file
+# Place this file at .aegis.toml in your repository root, or pass -config <path>.
+
+# Minimum severity to include in reports:
+# "info", "low", "medium", "high", or "critical"
+min_severity = "info"
+
+# Rule IDs to skip completely (case-insensitive)
+disabled_rules = []
+
+# File globs or directory names to exclude from scanning
+exclude = [
+  "*_filetest.gno",
+  "testdata",
+]
+
+# Include *_test.gno files during scans
+include_tests = false
+
+# Default RPC endpoint for "aegis scan -realm gno.land/r/..."
+rpc_url = "https://rpc.gno.land:443"
+
+# Override the default severity of specific rules
+[severity_overrides]
+# AEG009 = "high"
+# AEG011 = "low"

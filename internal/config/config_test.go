@@ -3,14 +3,14 @@ package config
 import (
 	"testing"
 
-	"github.com/elangrr/gnolint/internal/analyzer"
+	"github.com/elangrr/aegis/internal/analyzer"
 )
 
 func TestParseConfig(t *testing.T) {
 	raw := `
-# gnolint config
+# aegis config
 min_severity = "medium"
-disabled_rules = ["GNO004", "GNO011"]
+disabled_rules = ["AEG004", "AEG011"]
 exclude = [
   "*_filetest.gno",
   "testdata"
@@ -19,7 +19,7 @@ include_tests = true
 rpc_url = "https://rpc.gno.land:443"
 
 [severity_overrides]
-GNO009 = "high"
+AEG009 = "high"
 `
 	cfg, err := Parse(raw)
 	if err != nil {
@@ -28,13 +28,13 @@ GNO009 = "high"
 	if cfg.MinSeverity != analyzer.SeverityMedium {
 		t.Fatalf("expected medium, got %s", cfg.MinSeverity)
 	}
-	if !cfg.IsRuleDisabled("GNO004") || !cfg.IsRuleDisabled("gno011") {
-		t.Fatalf("expected GNO004 and GNO011 disabled")
+	if !cfg.IsRuleDisabled("AEG004") || !cfg.IsRuleDisabled("aeg011") {
+		t.Fatalf("expected AEG004 and AEG011 disabled")
 	}
 	if !cfg.IncludeTests {
 		t.Fatalf("expected include_tests true")
 	}
-	if got := cfg.EffectiveSeverity("GNO009", analyzer.SeverityMedium); got != analyzer.SeverityHigh {
+	if got := cfg.EffectiveSeverity("AEG009", analyzer.SeverityMedium); got != analyzer.SeverityHigh {
 		t.Fatalf("expected override high, got %s", got)
 	}
 	if !cfg.IsExcluded("pkg/testdata/foo.gno") || !cfg.IsExcluded("foo_filetest.gno") {

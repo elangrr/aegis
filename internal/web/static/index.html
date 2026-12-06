@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>aegis — Gno.land Static Security Analyzer</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface-2: #1c2128;
+    --border: #30363d;
+    --border-strong: #484f58;
+    --text: #e6edf3;
+    --text-muted: #8b949e;
+    --accent: #58a6ff;
+    --accent-bg: rgba(88, 166, 255, 0.14);
+    --green: #3fb950;
+    --critical: #f85149;
+    --critical-bg: rgba(248, 81, 73, 0.14);
+    --high: #f0883e;
+    --high-bg: rgba(240, 136, 62, 0.14);
+    --medium: #d29922;
+    --medium-bg: rgba(210, 153, 34, 0.14);
+    --low: #58a6ff;
+    --low-bg: rgba(88, 166, 255, 0.14);
+    --info: #8b949e;
+    --info-bg: rgba(139, 148, 158, 0.14);
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, #238636, #1f6feb);
+    display: grid;
+    place-items: center;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 13px;
+    color: #fff;
+    letter-spacing: -0.5px;
+  }
+
+  .brand h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    font-family: var(--mono);
+    letter-spacing: -0.3px;
+  }
+
+  .brand-sub {
+    color: var(--text-muted);
+    font-size: 12px;
+    margin-left: 4px;
+  }
+
+  .header-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  label.inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  select, input[type="text"], textarea {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  select:focus, input[type="text"]:focus, textarea:focus {
+    border-color: var(--accent);
+  }
+
+  select {
+    padding: 5px 8px;
+  }
+
+  button {
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-weight: 500;
+    font-family: inherit;
+    transition: background 0.15s, border-color 0.15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  button:hover:not(:disabled) {
+    background: #262c36;
+    border-color: var(--border-strong);
+  }
+
+  button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  button.primary {
+    background: #238636;
+    border-color: rgba(240, 246, 252, 0.15);
+    color: #fff;
+  }
+
+  button.primary:hover:not(:disabled) {
+    background: #2ea043;
+  }
+
+  button.subtle {
+    background: transparent;
+    border-color: var(--border);
+    color: var(--text-muted);
+    font-size: 12px;
+    padding: 4px 9px;
+  }
+
+  button.subtle:hover:not(:disabled) {
+    color: var(--text);
+  }
+
+  .badge-count {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-family: var(--mono);
+    color: var(--text-muted);
+  }
+
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 16px;
+    padding: 16px 20px 28px;
+    max-width: 1680px;
+    margin: 0 auto;
+  }
+
+  @media (max-width: 1040px) {
+    main {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    min-height: 620px;
+    overflow: hidden;
+  }
+
+  .tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+    padding: 0 12px;
+    gap: 4px;
+  }
+
+  .tab {
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-muted);
+    padding: 10px 14px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .tab:hover {
+    background: transparent;
+    color: var(--text);
+  }
+
+  .tab.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+  }
+
+  .tab-body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 1;
+  }
+
+  .hidden {
+    display: none !important;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .row-between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+    min-width: 180px;
+  }
+
+  .field label {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .field input[type="text"] {
+    padding: 7px 10px;
+    font-family: var(--mono);
+    font-size: 13px;
+    width: 100%;
+  }
+
+  textarea.code-editor {
+    width: 100%;
+    flex: 1;
+    min-height: 430px;
+    padding: 12px;
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.55;
+    resize: vertical;
+    tab-size: 4;
+    white-space: pre;
+    overflow: auto;
+  }
+
+  .chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .chip {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--accent);
+  }
+
+  .chip:hover {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+  }
+
+  /* Live fetched file viewer */
+  .file-tabs {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .file-tab {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 4px 10px;
+    background: var(--bg);
+    color: var(--text-muted);
+  }
+
+  .file-tab.active {
+    color: var(--text);
+    border-color: var(--accent);
+    background: var(--accent-bg);
+  }
+
+  .code-viewer {
+    flex: 1;
+    min-height: 300px;
+    max-height: 460px;
+    overflow: auto;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .code-line {
+    display: flex;
+    padding: 0 10px;
+    white-space: pre;
+  }
+
+  .code-line.highlight {
+    background: rgba(248, 81, 73, 0.2);
+  }
+
+  .code-ln {
+    width: 42px;
+    flex-shrink: 0;
+    color: var(--text-muted);
+    user-select: none;
+    text-align: right;
+    padding-right: 12px;
+  }
+
+  /* Summary bar */
+  .summary-bar {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+    padding: 12px 14px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .stat-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.1s;
+    text-align: left;
+  }
+
+  .stat-card:hover {
+    border-color: var(--border-strong);
+  }
+
+  .stat-card.active {
+    border-color: var(--accent);
+  }
+
+  .stat-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    display: block;
+  }
+
+  .stat-value {
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 700;
+    margin-top: 2px;
+    display: block;
+  }
+
+  .sev-critical { color: var(--critical); }
+  .sev-high { color: var(--high); }
+  .sev-medium { color: var(--medium); }
+  .sev-low { color: var(--low); }
+  .sev-info { color: var(--info); }
+
+  .results-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .filter-group {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .filter-btn {
+    font-size: 12px;
+    padding: 4px 9px;
+    background: var(--bg);
+    color: var(--text-muted);
+  }
+
+  .filter-btn.active {
+    color: var(--text);
+    border-color: var(--accent);
+    background: var(--accent-bg);
+  }
+
+  .results-meta {
+    padding: 8px 14px;
+    font-size: 12px;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: var(--mono);
+  }
+
+  .error-banner {
+    margin: 12px 14px 0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--critical-bg);
+    border: 1px solid rgba(248, 81, 73, 0.4);
+    color: #ffb4ae;
+    font-size: 13px;
+    font-family: var(--mono);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .findings-list {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    flex: 1;
+  }
+
+  .empty-state {
+    margin: auto;
+    text-align: center;
+    color: var(--text-muted);
+    padding: 40px 20px;
+    max-width: 360px;
+  }
+
+  .empty-state strong {
+    display: block;
+    color: var(--text);
+    margin-bottom: 6px;
+    font-size: 15px;
+  }
+
+  .finding-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--border);
+    border-radius: 6px;
+    padding: 11px 13px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+
+  .finding-card:hover {
+    border-color: var(--border-strong);
+    background: #11161d;
+  }
+
+  .finding-card.selected {
+    border-color: var(--accent);
+  }
+
+  .finding-card[data-sev="critical"] { border-left-color: var(--critical); }
+  .finding-card[data-sev="high"] { border-left-color: var(--high); }
+  .finding-card[data-sev="medium"] { border-left-color: var(--medium); }
+  .finding-card[data-sev="low"] { border-left-color: var(--low); }
+  .finding-card[data-sev="info"] { border-left-color: var(--info); }
+
+  .finding-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+
+  .sev-pill {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-family: var(--mono);
+  }
+
+  .sev-pill.critical { background: var(--critical-bg); color: var(--critical); }
+  .sev-pill.high { background: var(--high-bg); color: var(--high); }
+  .sev-pill.medium { background: var(--medium-bg); color: var(--medium); }
+  .sev-pill.low { background: var(--low-bg); color: var(--low); }
+  .sev-pill.info { background: var(--info-bg); color: var(--info); }
+
+  .rule-id {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .loc {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    margin-left: auto;
+  }
+
+  .finding-msg {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: var(--text);
+  }
+
+  .snippet {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 6px 9px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: #d2a8ff;
+    overflow-x: auto;
+    margin-bottom: 8px;
+    white-space: pre;
+  }
+
+  .suggestion {
+    font-size: 12.5px;
+    color: var(--green);
+    background: rgba(63, 185, 80, 0.08);
+    border: 1px solid rgba(63, 185, 80, 0.25);
+    border-radius: 4px;
+    padding: 6px 9px;
+  }
+
+  /* Rule Catalog Drawer */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(1, 4, 9, 0.7);
+    z-index: 40;
+  }
+
+  .drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(560px, 95vw);
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.5);
+  }
+
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .drawer-head h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .drawer-search {
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .drawer-search input {
+    width: 100%;
+    padding: 7px 10px;
+  }
+
+  .drawer-body {
+    padding: 14px 18px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+  }
+
+  .rule-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 11px 13px;
+  }
+
+  .rule-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 5px;
+  }
+
+  .cat-tag {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+  }
+
+  .rule-desc {
+    margin: 4px 0 6px;
+    font-size: 13px;
+    color: var(--text);
+  }
+
+  .rule-fix {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-mark">gl</div>
+      <div>
+        <h1>aegis <span class="brand-sub">Gno.land Static Security Analyzer</span></h1>
+      </div>
+    </div>
+    <div class="header-controls">
+      <label class="inline">
+        Min severity
+        <select id="minSeverity">
+          <option value="info" selected>info</option>
+          <option value="low">low</option>
+          <option value="medium">medium</option>
+          <option value="high">high</option>
+          <option value="critical">critical</option>
+        </select>
+      </label>
+      <button type="button" id="openRulesBtn">
+        Rule Catalog <span class="badge-count" id="rulesCount">0</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Left Pane: Input -->
+    <section class="panel">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="source" role="tab" aria-selected="true">Paste .gno Code</button>
+        <button type="button" class="tab" data-tab="realm" role="tab" aria-selected="false">Audit Live Realm</button>
+      </div>
+
+      <!-- Tab 1: Paste .gno Code -->
+      <div class="tab-body" id="tab-source">
+        <div class="row-between">
+          <div class="field" style="max-width: 260px;">
+            <label for="filenameInput">Filename</label>
+            <input type="text" id="filenameInput" value="realm.gno" spellcheck="false">
+          </div>
+          <div class="row" style="margin-top: 18px;">
+            <button type="button" id="loadExampleBtn">Load Vulnerable Example</button>
+            <button type="button" class="primary" id="scanSourceBtn">Scan Source</button>
+          </div>
+        </div>
+        <textarea id="sourceInput" class="code-editor" spellcheck="false" placeholder="Paste Gno.land realm or package code here... (Ctrl/Cmd + Enter to scan)"></textarea>
+      </div>
+
+      <!-- Tab 2: Audit Live Realm -->
+      <div class="tab-body hidden" id="tab-realm">
+        <div class="row">
+          <div class="field">
+            <label for="realmPathInput">Realm / Package Path</label>
+            <input type="text" id="realmPathInput" value="gno.land/r/demo/boards" placeholder="gno.land/r/demo/boards" spellcheck="false">
+          </div>
+          <div class="field">
+            <label for="rpcUrlInput">Tendermint2 RPC URL</label>
+            <input type="text" id="rpcUrlInput" value="https://rpc.gno.land:443" placeholder="https://rpc.gno.land:443" spellcheck="false">
+          </div>
+        </div>
+        <div class="row-between">
+          <div class="chips">
+            <span>Examples:</span>
+            <button type="button" class="chip" data-realm="gno.land/r/demo/boards">r/demo/boards</button>
+            <button type="button" class="chip" data-realm="gno.land/r/demo/users">r/demo/users</button>
+            <button type="button" class="chip" data-realm="gno.land/r/demo/counter">r/demo/counter</button>
+          </div>
+          <button type="button" class="primary" id="scanRealmBtn">Fetch &amp; Audit Realm</button>
+        </div>
+
+        <div id="fetchedFilesWrap" class="hidden" style="display:flex; flex-direction:column; gap:8px; flex:1;">
+          <div class="file-tabs" id="fileTabs"></div>
+          <div class="code-viewer" id="codeViewer"></div>
+        </div>
+        <div id="realmEmptyHint" class="empty-state">
+          <strong>Live Read-Only Realm Audit</strong>
+          Fetches all <code>.gno</code> files via Tendermint2 <code>vm/qfile</code> ABCI queries and runs aegis locally.
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Pane: Results -->
+    <section class="panel">
+      <div class="summary-bar" id="summaryBar">
+        <button type="button" class="stat-card" data-sev-card="critical">
+          <span class="stat-label">Critical</span>
+          <span class="stat-value sev-critical" id="count-critical">0</span>
+        </button>
+        <button type="button" class="stat-card" data-sev-card="high">
+          <span class="stat-label">High</span>
+          <span class="stat-value sev-high" id="count-high">0</span>
+        </button>
+        <button type="button" class="stat-card" data-sev-card="medium">
+          <span class="stat-label">Medium</span>
+          <span class="stat-value sev-medium" id="count-medium">0</span>
+        </button>
+        <button type="button" class="stat-card" data-sev-card="low">
+          <span class="stat-label">Low</span>
+          <span class="stat-value sev-low" id="count-low">0</span>
+        </button>
+        <button type="button" class="stat-card" data-sev-card="info">
+          <span class="stat-label">Info</span>
+          <span class="stat-value sev-info" id="count-info">0</span>
+        </button>
+      </div>
+
+      <div class="results-toolbar">
+        <div class="filter-group" id="filterGroup">
+          <button type="button" class="filter-btn active" data-filter="all">All</button>
+          <button type="button" class="filter-btn" data-filter="critical">Critical</button>
+          <button type="button" class="filter-btn" data-filter="high">High</button>
+          <button type="button" class="filter-btn" data-filter="medium">Medium</button>
+          <button type="button" class="filter-btn" data-filter="low">Low</button>
+          <button type="button" class="filter-btn" data-filter="info">Info</button>
+        </div>
+        <button type="button" id="downloadJsonBtn" disabled>Download JSON</button>
+      </div>
+
+      <div class="results-meta" id="resultsMeta">
+        <span id="metaTarget">Target: —</span>
+        <span id="metaFiles">Files scanned: 0</span>
+      </div>
+
+      <div id="errorBanner" class="error-banner hidden"></div>
+
+      <div class="findings-list" id="findingsList">
+        <div class="empty-state">
+          <strong>Ready to analyze</strong>
+          Paste a <code>.gno</code> realm or audit a live Gno.land realm to inspect security findings.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Rule Catalog Drawer -->
+  <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="rulesDrawer" class="drawer hidden" aria-label="Rule Catalog">
+    <div class="drawer-head">
+      <h2>Loaded Rules</h2>
+      <button type="button" class="subtle" id="closeRulesBtn">Close</button>
+    </div>
+    <div class="drawer-search">
+      <input type="text" id="ruleSearchInput" placeholder="Filter rules by ID, title, category, or severity...">
+    </div>
+    <div class="drawer-body" id="rulesBody"></div>
+  </aside>
+
+<script>
+(() => {
+  const VULNERABLE_EXAMPLE = `package vault
+
+import (
+	"std"
+)
+
+var (
+	owner    std.Address
+	balances = map[std.Address]int64{}
+	paused   bool
+)
+
+// Deposit accepts coins without validating denom or positive amount.
+func Deposit() {
+	sent := std.GetOrigSend()
+	caller := std.GetOrigCaller()
+	balances[caller] += sent[0].Amount
+}
+
+// Withdraw lacks AssertOriginCall and uses OrigCaller for authorization.
+func Withdraw(amount int64) {
+	caller := std.GetOrigCaller()
+	if balances[caller] < amount {
+		panic("insufficient balance")
+	}
+	banker := std.NewBanker(std.BankerTypeRealmSend)
+	banker.SendCoins(std.CurrentRealm().Addr(), caller, std.Coins{{Denom: "ugnot", Amount: amount}})
+	balances[caller] -= amount
+}
+
+// SetOwner has no access control check.
+func SetOwner(newOwner std.Address) {
+	owner = newOwner
+}
+
+// PayoutAll iterates over a Go map (non-deterministic ordering) and unbounded loop.
+func PayoutAll() {
+	banker := std.NewBanker(std.BankerTypeRealmSend)
+	for addr, amt := range balances {
+		if amt > 0 {
+			banker.SendCoins(std.CurrentRealm().Addr(), addr, std.Coins{{Denom: "ugnot", Amount: amt}})
+		}
+	}
+}
+
+func Render(path string) string {
+	return "Vault"
+}
+`;
+
+  const state = {
+    activeTab: "source",
+    rules: [],
+    lastPayload: null,
+    lastResult: null,
+    fetchedFiles: {},
+    activeFile: "",
+    activeFilter: "all",
+    selectedIndex: -1,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function showError(msg) {
+    const el = $("errorBanner");
+    if (!msg) {
+      el.classList.add("hidden");
+      el.textContent = "";
+      return;
+    }
+    el.textContent = msg;
+    el.classList.remove("hidden");
+  }
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    document.querySelectorAll(".tab").forEach((btn) => {
+      const isActive = btn.dataset.tab === tab;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-selected", String(isActive));
+    });
+    $("tab-source").classList.toggle("hidden", tab !== "source");
+    $("tab-realm").classList.toggle("hidden", tab !== "realm");
+  }
+
+  function setFilter(sev) {
+    state.activeFilter = sev;
+    document.querySelectorAll(".filter-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.filter === sev);
+    });
+    document.querySelectorAll(".stat-card").forEach((c) => {
+      c.classList.toggle("active", c.dataset.sevCard === sev);
+    });
+    renderFindings();
+  }
+
+  function updateSummary(result) {
+    const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    const findings = (result && result.findings) || [];
+    for (const f of findings) {
+      const s = String(f.severity || "").toLowerCase();
+      if (s in counts) counts[s]++;
+    }
+    for (const k of Object.keys(counts)) {
+      $("count-" + k).textContent = String(counts[k]);
+    }
+    $("metaTarget").textContent = "Target: " + ((result && result.target) || "—");
+    $("metaFiles").textContent = "Files scanned: " + ((result && result.files_scanned) || 0);
+    $("downloadJsonBtn").disabled = !result;
+  }
+
+  function renderFindings() {
+    const list = $("findingsList");
+    const result = state.lastResult;
+    if (!result) {
+      list.innerHTML = `<div class="empty-state"><strong>Ready to analyze</strong>Paste a <code>.gno</code> realm or audit a live Gno.land realm to inspect security findings.</div>`;
+      return;
+    }
+
+    const parseErrors = result.parse_errors || [];
+    if (parseErrors.length > 0) {
+      showError(parseErrors.map((e) => `Parse error in ${e.file}: ${e.error}`).join("\n"));
+    }
+
+    const allFindings = result.findings || [];
+    const filtered = state.activeFilter === "all"
+      ? allFindings
+      : allFindings.filter((f) => String(f.severity).toLowerCase() === state.activeFilter);
+
+    if (allFindings.length === 0) {
+      list.innerHTML = `<div class="empty-state"><strong>No findings</strong>No issues reported at or above <code>${esc($("minSeverity").value)}</code> severity.</div>`;
+      return;
+    }
+
+    if (filtered.length === 0) {
+      list.innerHTML = `<div class="empty-state"><strong>No ${esc(state.activeFilter)} findings</strong>Try selecting another severity filter.</div>`;
+      return;
+    }
+
+    list.innerHTML = filtered.map((f, idx) => {
+      const sev = esc(String(f.severity || "info").toLowerCase());
+      const loc = `${f.file || "realm.gno"}:${f.line || 1}`;
+      return `
+        <article class="finding-card${idx === state.selectedIndex ? " selected" : ""}" data-sev="${sev}" data-idx="${idx}">
+          <div class="finding-head">
+            <span class="sev-pill ${sev}">${sev}</span>
+            <span class="rule-id">${esc(f.rule_id)}</span>
+            <span style="color: var(--text-muted); font-size: 12.5px;">${esc(f.title)}</span>
+            <span class="loc">${esc(loc)}</span>
+          </div>
+          <p class="finding-msg">${esc(f.message)}</p>
+          ${f.snippet ? `<div class="snippet">${esc(f.snippet)}</div>` : ""}
+          ${f.suggestion ? `<div class="suggestion"><strong>Fix:</strong> ${esc(f.suggestion)}</div>` : ""}
+        </article>
+      `;
+    }).join("");
+
+    list.querySelectorAll(".finding-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        const idx = Number(card.dataset.idx);
+        state.selectedIndex = idx;
+        list.querySelectorAll(".finding-card").forEach((c) => c.classList.remove("selected"));
+        card.classList.add("selected");
+        const finding = filtered[idx];
+        if (finding) jumpToFinding(finding);
+      });
+    });
+  }
+
+  function jumpToFinding(finding) {
+    const line = Number(finding.line) || 1;
+    if (state.activeTab === "realm" && finding.file && state.fetchedFiles[finding.file] !== undefined) {
+      renderFetchedFile(finding.file, line);
+      return;
+    }
+    if (state.activeTab === "source") {
+      const ta = $("sourceInput");
+      const lines = ta.value.split("\n");
+      let offset = 0;
+      for (let i = 0; i < Math.min(line - 1, lines.length); i++) {
+        offset += lines[i].length + 1;
+      }
+      const endOffset = offset + (lines[line - 1] ? lines[line - 1].length : 0);
+      ta.focus();
+      ta.setSelectionRange(offset, endOffset);
+      const lineHeight = 20;
+      ta.scrollTop = Math.max(0, (line - 4) * lineHeight);
+    }
+  }
+
+  function renderFetchedFile(filename, highlightLine = 0) {
+    state.activeFile = filename;
+    const names = Object.keys(state.fetchedFiles).sort();
+    const wrap = $("fetchedFilesWrap");
+    const hint = $("realmEmptyHint");
+
+    if (names.length === 0) {
+      wrap.classList.add("hidden");
+      hint.classList.remove("hidden");
+      return;
+    }
+
+    wrap.classList.remove("hidden");
+    hint.classList.add("hidden");
+
+    $("fileTabs").innerHTML = names.map((name) => `
+      <button type="button" class="file-tab${name === filename ? " active" : ""}" data-file="${esc(name)}">${esc(name)}</button>
+    `).join("");
+
+    $("fileTabs").querySelectorAll(".file-tab").forEach((btn) => {
+      btn.addEventListener("click", () => renderFetchedFile(btn.dataset.file, 0));
+    });
+
+    const content = state.fetchedFiles[filename] || "";
+    const lines = content.split("\n");
+    const viewer = $("codeViewer");
+    viewer.innerHTML = lines.map((text, i) => {
+      const ln = i + 1;
+      const cls = ln === highlightLine ? "code-line highlight" : "code-line";
+      return `<div class="${cls}" data-line="${ln}"><span class="code-ln">${ln}</span><span>${esc(text)}</span></div>`;
+    }).join("");
+
+    if (highlightLine > 0) {
+      const target = viewer.querySelector(`.code-line[data-line="${highlightLine}"]`);
+      if (target) target.scrollIntoView({ block: "center" });
+    }
+  }
+
+  async function scanSource() {
+    const btn = $("scanSourceBtn");
+    btn.disabled = true;
+    btn.textContent = "Scanning...";
+    showError("");
+    state.selectedIndex = -1;
+
+    try {
+      const resp = await fetch("/api/scan/source", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: $("filenameInput").value.trim() || "realm.gno",
+          source: $("sourceInput").value,
+          min_severity: $("minSeverity").value,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+      state.lastPayload = data;
+      state.lastResult = data;
+      updateSummary(data);
+      renderFindings();
+    } catch (err) {
+      showError(err.message || String(err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Scan Source";
+    }
+  }
+
+  async function scanRealm() {
+    const btn = $("scanRealmBtn");
+    btn.disabled = true;
+    btn.textContent = "Fetching...";
+    showError("");
+    state.selectedIndex = -1;
+
+    try {
+      const resp = await fetch("/api/scan/realm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          realm_path: $("realmPathInput").value.trim(),
+          rpc_url: $("rpcUrlInput").value.trim(),
+          min_severity: $("minSeverity").value,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+      state.lastPayload = data;
+      state.lastResult = data.result;
+      state.fetchedFiles = data.files || {};
+      const firstFile = Object.keys(state.fetchedFiles).sort()[0] || "";
+      renderFetchedFile(firstFile, 0);
+      updateSummary(data.result);
+      renderFindings();
+    } catch (err) {
+      showError(err.message || String(err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Fetch & Audit Realm";
+    }
+  }
+
+  function renderRules(query = "") {
+    const q = query.trim().toLowerCase();
+    const filtered = !q
+      ? state.rules
+      : state.rules.filter((r) =>
+          [r.id, r.title, r.category, r.severity, r.description, r.suggestion]
+            .some((v) => String(v || "").toLowerCase().includes(q))
+        );
+
+    const body = $("rulesBody");
+    if (filtered.length === 0) {
+      body.innerHTML = `<div class="empty-state"><strong>No rules match</strong>${state.rules.length === 0 ? "No rules registered in this engine." : "Try a different search query."}</div>`;
+      return;
+    }
+
+    body.innerHTML = filtered.map((r) => {
+      const sev = esc(String(r.severity || "info").toLowerCase());
+      return `
+        <div class="rule-card">
+          <div class="rule-card-head">
+            <span class="sev-pill ${sev}">${sev}</span>
+            <span class="rule-id">${esc(r.id)}</span>
+            <span class="cat-tag">${esc(r.category || "general")}</span>
+          </div>
+          <div style="font-weight: 600; font-size: 13.5px;">${esc(r.title)}</div>
+          <p class="rule-desc">${esc(r.description)}</p>
+          ${r.suggestion ? `<div class="rule-fix"><strong>Suggestion:</strong> ${esc(r.suggestion)}</div>` : ""}
+        </div>
+      `;
+    }).join("");
+  }
+
+  async function loadRules() {
+    try {
+      const resp = await fetch("/api/rules");
+      if (!resp.ok) return;
+      const rules = await resp.json();
+      state.rules = Array.isArray(rules) ? rules : [];
+      $("rulesCount").textContent = String(state.rules.length);
+      renderRules($("ruleSearchInput").value);
+    } catch (_) {
+      // Ignore offline/init errors
+    }
+  }
+
+  function setDrawerOpen(open) {
+    $("drawerBackdrop").classList.toggle("hidden", !open);
+    $("rulesDrawer").classList.toggle("hidden", !open);
+    if (open) $("ruleSearchInput").focus();
+  }
+
+  function downloadJSON() {
+    if (!state.lastResult) return;
+    const blob = new Blob([JSON.stringify(state.lastPayload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "aegis-report.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  // Event bindings
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  document.querySelectorAll(".filter-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setFilter(btn.dataset.filter));
+  });
+
+  document.querySelectorAll(".stat-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      const sev = card.dataset.sevCard;
+      setFilter(state.activeFilter === sev ? "all" : sev);
+    });
+  });
+
+  document.querySelectorAll(".chip[data-realm]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      $("realmPathInput").value = chip.dataset.realm;
+    });
+  });
+
+  $("loadExampleBtn").addEventListener("click", () => {
+    $("filenameInput").value = "r/demo/vault/vault.gno";
+    $("sourceInput").value = VULNERABLE_EXAMPLE;
+    scanSource();
+  });
+
+  $("scanSourceBtn").addEventListener("click", scanSource);
+  $("scanRealmBtn").addEventListener("click", scanRealm);
+  $("downloadJsonBtn").addEventListener("click", downloadJSON);
+  $("openRulesBtn").addEventListener("click", () => setDrawerOpen(true));
+  $("closeRulesBtn").addEventListener("click", () => setDrawerOpen(false));
+  $("drawerBackdrop").addEventListener("click", () => setDrawerOpen(false));
+  $("ruleSearchInput").addEventListener("input", (e) => renderRules(e.target.value));
+
+  $("sourceInput").addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      scanSource();
+      return;
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const ta = e.target;
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      ta.value = ta.value.substring(0, start) + "\t" + ta.value.substring(end);
+      ta.selectionStart = ta.selectionEnd = start + 1;
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") setDrawerOpen(false);
+  });
+
+  loadRules();
+})();
+</script>
+</body>
+</html>

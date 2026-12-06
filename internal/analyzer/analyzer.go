@@ -310,8 +310,8 @@ func (s *ignoreSet) isIgnored(line int, ruleID string) bool {
 }
 
 // parseIgnores supports:
-//   - `//gnolint:ignore` or `// gnolint:ignore GNO001,GNO002` on the same line or line above
-//   - `//gnolint:ignore-file` or `//gnolint:ignore-file GNO001` anywhere in file header comments
+//   - `//aegis:ignore` or `// aegis:ignore AEG001,AEG002` on the same line or line above
+//   - `//aegis:ignore-file` or `//aegis:ignore-file AEG001` anywhere in file header comments
 func parseIgnores(ctx *FileContext) *ignoreSet {
 	set := &ignoreSet{
 		fileRules: map[string]bool{},
@@ -328,7 +328,7 @@ func parseIgnores(ctx *FileContext) *ignoreSet {
 		comment := strings.TrimSpace(rawLine[commentIdx+2:])
 		codeBefore := strings.TrimSpace(rawLine[:commentIdx])
 
-		if rest, ok := strings.CutPrefix(comment, "gnolint:ignore-file"); ok {
+		if rest, ok := strings.CutPrefix(comment, "aegis:ignore-file"); ok {
 			ids := parseRuleList(rest)
 			if len(ids) == 0 {
 				set.fileAll = true
@@ -340,7 +340,7 @@ func parseIgnores(ctx *FileContext) *ignoreSet {
 			continue
 		}
 
-		if rest, ok := strings.CutPrefix(comment, "gnolint:ignore"); ok {
+		if rest, ok := strings.CutPrefix(comment, "aegis:ignore"); ok {
 			// If comment is on its own line, it applies to the next line; if trailing, same line.
 			targetLine := lineNum
 			if codeBefore == "" {
@@ -378,7 +378,7 @@ func parseRuleList(rest string) []string {
 	var ids []string
 	for _, f := range fields {
 		u := strings.ToUpper(strings.TrimSpace(f))
-		if strings.HasPrefix(u, "GNO") {
+		if strings.HasPrefix(u, "AEG") {
 			ids = append(ids, u)
 		}
 	}
