@@ -49,7 +49,7 @@ func renderScoreboard() string {
 			return false
 		}
 		sb.WriteString(ufmt.Sprintf(
-			"| [%s](/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis:%s) | **%s** | %d/100 | %d/%d/%d/%d | `%s` | %d | +%d / -%d |\n",
+			"| [%s](/r/nym-aegis001/aegis:%s) | **%s** | %d/100 | %d/%d/%d/%d | `%s` | %d | +%d / -%d |\n",
 			att.RealmPath,
 			att.RealmPath,
 			att.Grade,
@@ -84,7 +84,7 @@ func renderRealmReport(realmPath string) string {
 		var sb strings.Builder
 		sb.WriteString("# Aegis Audit Report\n\n")
 		sb.WriteString(ufmt.Sprintf("No attestation found for `%s`.\n\n", realmPath))
-		sb.WriteString("[Back to Aegis Scoreboard](/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis)\n")
+		sb.WriteString("[Back to Aegis Scoreboard](/r/nym-aegis001/aegis)\n")
 		return sb.String()
 	}
 
@@ -119,7 +119,7 @@ func renderRealmReport(realmPath string) string {
 	sb.WriteString(ufmt.Sprintf("- **Aegis Version:** `%s`\n", att.AegisVersion))
 	sb.WriteString(ufmt.Sprintf("- **Community Signals:** %d endorsements / %d disputes\n\n", att.Endorsements, att.Disputes))
 
-	sb.WriteString("[Back to Aegis Scoreboard](/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis)\n")
+	sb.WriteString("[Back to Aegis Scoreboard](/r/nym-aegis001/aegis)\n")
 	return sb.String()
 }
 

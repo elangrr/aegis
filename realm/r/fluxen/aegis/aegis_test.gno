@@ -180,8 +180,8 @@ func TestRenderScoreboardAndDetail(cur realm, t *testing.T) {
 
 	home := Render("")
 	uassert.True(t, strings.Contains(home, "**Audited Realms:** 2"))
-	uassert.True(t, strings.Contains(home, "[gno.land/r/demo/boards](/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis:gno.land/r/demo/boards)"))
-	uassert.True(t, strings.Contains(home, "[gno.land/r/demo/vault](/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis:gno.land/r/demo/vault)"))
+	uassert.True(t, strings.Contains(home, "[gno.land/r/demo/boards](/r/nym-aegis001/aegis:gno.land/r/demo/boards)"))
+	uassert.True(t, strings.Contains(home, "[gno.land/r/demo/vault](/r/nym-aegis001/aegis:gno.land/r/demo/vault)"))
 	uassert.True(t, strings.Contains(home, "**A**"))
 	uassert.True(t, strings.Contains(home, "**D**"))
 	uassert.True(t, strings.Contains(home, "+1 / -0"))
@@ -192,5 +192,5 @@ func TestRenderScoreboardAndDetail(cur realm, t *testing.T) {
 	uassert.True(t, strings.Contains(detail, "**Score:** **94/100**"))
 	uassert.True(t, strings.Contains(detail, validHashA))
 	uassert.True(t, strings.Contains(detail, "1 endorsements / 0 disputes"))
-	uassert.True(t, strings.Contains(detail, "[Back to Aegis Scoreboard](/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis)"))
+	uassert.True(t, strings.Contains(detail, "[Back to Aegis Scoreboard](/r/nym-aegis001/aegis)"))
 }

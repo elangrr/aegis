@@ -21,7 +21,7 @@ import (
 )
 
 // DefaultRegistryPath is the on-chain Aegis Audit Registry realm on Gno.land Onyx testnet.
-const DefaultRegistryPath = "gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis"
+const DefaultRegistryPath = "gno.land/r/nym-aegis001/aegis"
 
 const (
 	// DefaultRPCURL is the default Gno.land Tendermint2 RPC endpoint.

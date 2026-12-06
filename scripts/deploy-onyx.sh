@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deploy helper for the on-chain Aegis Registry realm (gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis).
+# Deploy helper for the on-chain Aegis Registry realm (gno.land/r/nym-aegis001/aegis).
 # Never hardcodes keys or mnemonics. By default, runs tests, scans the realm
 # with aegis, and prints the gnokey command without broadcasting.
 #
@@ -11,7 +11,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PKG_DIR="${PKG_DIR:-./realm/r/fluxen/aegis}"
-PKG_PATH="${PKG_PATH:-gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis}"
+PKG_PATH="${PKG_PATH:-gno.land/r/nym-aegis001/aegis}"
 REMOTE="${REMOTE:-https://rpc.onyx.testnets.gno.land:443}"
 RPC_URL="${RPC_URL:-${REMOTE}}"
 GAS_FEE="${GAS_FEE:-1000000ugnot}"
@@ -30,7 +30,7 @@ for arg in "$@"; do
 Usage: ./scripts/deploy-onyx.sh [--broadcast]
 
 Runs gno tests and aegis static analysis against ./realm/r/fluxen/aegis, then
-prints the gnokey maketx addpkg command to deploy gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis.
+prints the gnokey maketx addpkg command to deploy gno.land/r/nym-aegis001/aegis.
 
 Environment variables:
   KEY_NAME    gnokey account name (required with --broadcast)

@@ -2,7 +2,7 @@
 
 Static security analyzer, live Onyx Security Explorer, and on-chain audit registry for Gno smart contracts (`.gno` realms and packages).
 
-Deployed Gno realm code is immutable. `aegis` catches access-control, reentrancy, DoS, and determinism bugs before you deploy, audits live deployed realms over read-only RPC, and generates key-free audit attestations for the on-chain Aegis Registry realm (`gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis`).
+Deployed Gno realm code is immutable. `aegis` catches access-control, reentrancy, DoS, and determinism bugs before you deploy, audits live deployed realms over read-only RPC, and generates key-free audit attestations for the on-chain Aegis Registry realm (`gno.land/r/nym-aegis001/aegis`).
 
 Try the browser-only WASM explorer live on GitHub Pages (zero install): [https://elangrr.github.io/aegis/](https://elangrr.github.io/aegis/).
 
@@ -71,7 +71,7 @@ aegis server -stop && aegis server -tailscale -workspace ~/realms -d
 sudo systemctl restart aegis
 ```
 
-On-chain realm updates: deployed Gno realm code is immutable at its path. Publish code changes to a new versioned path (such as `gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis/v2`) and pass `-registry` to `aegis attest`.
+On-chain realm updates: deployed Gno realm code is immutable at its path. Publish code changes to a new versioned path (such as `gno.land/r/nym-aegis001/aegis/v2`) and pass `-registry` to `aegis attest`.
 
 ## Commands
 
@@ -173,7 +173,7 @@ rpc_url = "https://rpc.onyx.testnets.gno.land:443"
 
 ## On-chain registry realm
 
-`realm/r/fluxen/aegis` (deployed at `gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/aegis`) stores verified audit attestations in `avl.Tree` (`Publish`, `Endorse`, `Dispute`, `GetLatest`, `Render`).
+`realm/r/fluxen/aegis` (deployed at `gno.land/r/nym-aegis001/aegis`) stores verified audit attestations in `avl.Tree` (`Publish`, `Endorse`, `Dispute`, `GetLatest`, `Render`).
 
 ```bash
 # Dry run: runs gno test, aegis self-audit, and prints gnokey addpkg command
