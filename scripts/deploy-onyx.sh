@@ -17,7 +17,7 @@ RPC_URL="${RPC_URL:-${REMOTE}}"
 GAS_FEE="${GAS_FEE:-1000000ugnot}"
 GAS_WANTED="${GAS_WANTED:-5000000}"
 KEY_NAME="${KEY_NAME:-}"
-CHAIN_ID="${CHAIN_ID:-onyx}"
+CHAIN_ID="${CHAIN_ID:-onyx-1}"
 BROADCAST=false
 
 for arg in "$@"; do
