@@ -1,246 +1,146 @@
 # aegis
 
-`aegis` is a static security analyzer and audit attestation tool for Gno smart contracts (`.gno` realms and packages). It parses Gno source with Go's standard library AST parser, resolves package-wide call graphs across files in a realm, and checks 14 security rules covering access control, realm crossing, reentrancy, gas-limit DoS vectors, value transfers, and determinism.
+Static security analyzer, live Onyx Security Explorer, and on-chain audit registry for Gno smart contracts (`.gno` realms and packages).
 
-The binary compiles with Go 1.22 or newer and has no external Go dependencies.
+Deployed Gno realm code is immutable. `aegis` catches access-control, reentrancy, DoS, and determinism bugs before you deploy, audits live deployed realms over read-only RPC, and generates key-free audit attestations for the on-chain Aegis Registry realm (`gno.land/r/fluxen/aegis`).
 
-## Build and install
+Single Go binary, Go 1.22+, zero external dependencies, never touches private keys.
 
-Build from source:
+## Quick start
 
-```bash
-go build -o aegis ./cmd/aegis
-```
-
-Or install into your `GOBIN`:
+Install:
 
 ```bash
 go install github.com/elangrr/aegis/cmd/aegis@latest
 ```
 
-## CLI commands
-
-### Scan local contracts or live realms
-
-Scan a local file or directory:
+Or build locally:
 
 ```bash
-aegis scan ./r/demo/vault
+git clone https://github.com/elangrr/aegis.git
+cd aegis
+go build -o aegis ./cmd/aegis
 ```
 
-Print a deterministic security score and letter grade (`A` through `F`) below the summary:
+Run your first scan or open the web explorer:
 
 ```bash
-aegis scan -score ./r/demo/vault
-```
+# Scan a local realm or package and show its 0-100 score
+aegis scan -score ./r/myrealm
 
-Change the output format (`text`, `json`, or `sarif`) or fail threshold (`info`, `low`, `medium`, `high`, `critical`, or `none`):
+# Audit any live Onyx testnet realm (accepts full browser URLs or gno.land/r/... paths)
+aegis scan -realm -score -rpc https://rpc.onyx.testnets.gno.land:443 \
+  https://onyx.testnets.gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/mandate
 
-```bash
-aegis scan -format json -min-severity medium -fail-on high ./r/demo/vault
-aegis scan -format sarif -fail-on none ./r/demo/vault > aegis.sarif
-```
-
-Include `*_test.gno` files in a scan:
-
-```bash
-aegis scan -include-tests ./r/demo/vault
-```
-
-Audit a live realm deployed on Gno.land over read-only RPC:
-
-```bash
-aegis scan -realm gno.land/r/demo/boards
-aegis scan -realm -rpc https://rpc.gno.land:443 gno.land/r/demo/boards
-```
-
-### Generate key-free attestations
-
-`aegis attest` analyzes a local realm or a live realm over RPC, computes the SHA-256 hash of its `.gno` sources and its deterministic security score, and outputs a signing payload for the on-chain Aegis Registry. It never reads or handles private keys.
-
-```bash
-# Local path (infers realm path from gno.mod or directory layout, or pass -realm-path)
-aegis attest -realm-path gno.land/r/demo/vault -key mykey ./r/demo/vault
-
-# Live realm over RPC
-aegis attest -realm -key mykey gno.land/r/demo/boards
-
-# Machine-readable JSON with attestation, gnokey command, and Adena payload
-aegis attest -format json -realm gno.land/r/demo/boards
-
-# Adena wallet DoContract() payload only
-aegis attest -format adena -realm gno.land/r/demo/boards
-```
-
-Flags for `aegis attest`:
-
-- `-realm`: fetch the live realm over RPC instead of scanning a local path.
-- `-realm-path <path>`: realm path to record in the attestation (automatic with `-realm`; required for local paths when not inferable from `gno.mod` or path segments).
-- `-registry <path>`: target Aegis Registry realm path (default `gno.land/r/fluxen/aegis`).
-- `-key <name>`: `gnokey` account name placeholder in the printed command (default `<your-key>`).
-- `-rpc <url>`: RPC endpoint (defaults to `rpc_url` in `.aegis.toml`).
-- `-format text|json|adena`: output format (default `text`).
-
-### Onyx Testnet Security Explorer web UI
-
-Start the local web server on `127.0.0.1:47310`:
-
-```bash
+# Start the web UI on 127.0.0.1:47310 (or bind to your Tailscale IP)
 aegis serve
+aegis server -tailscale
 ```
 
-Point the explorer at a specific RPC endpoint or bind directly to your Tailscale IPv4 address:
+## Commands
 
-```bash
-aegis serve -rpc https://rpc.gno.land:443
-aegis serve -tailscale
-aegis serve -addr 127.0.0.1:47310
-```
+| Command | Purpose |
+| --- | --- |
+| `aegis scan [flags] [path]` | Analyze local `.gno` files or a live realm (`-realm`). Flags: `-score`, `-format text\|json\|sarif`, `-min-severity`, `-fail-on` (default `high`, or `none`), `-rpc`, `-config`, `-include-tests`. |
+| `aegis attest [flags] [path]` | Compute canonical SHA-256 source hash, 0-100 score (A-F), ready-to-run `gnokey maketx call`, and Adena `DoContract` payload (`-format text\|json\|adena`). Key-free. |
+| `aegis serve` / `aegis server` | Start the embedded Onyx Security Explorer web UI (`-addr 127.0.0.1:47310`, `-tailscale`, `-rpc`, `-config`). |
+| `aegis rules` | Print all 14 built-in rules (`-format text\|json`). |
+| `aegis init` | Write a starter `.aegis.toml` in the current directory. |
+| `aegis version` | Print version. |
 
-The web UI includes:
+Exit codes for `aegis scan`:
+- `0`: scan completed and no finding met or exceeded `-fail-on`
+- `1`: at least one finding met or exceeded `-fail-on`, or runtime error
+- `2`: invalid CLI flags or arguments
 
-- Live Onyx realm scoreboard with cached security scores and grades.
-- Inline annotated source viewer that highlights findings on the exact lines of each `.gno` file.
-- Adena wallet one-click attestation, which builds a `/vm.m_call` transaction to the on-chain registry and hands it to `window.adena.DoContract()` for signing in the browser.
-- Interactive playground for pasting and scanning `.gno` source directly.
+## Rules (`AEG001` to `AEG014`)
 
-### Other commands
+`aegis` resolves package-wide call graphs across sibling `.gno` files (including Gno 0.9 `cur.Previous()` auth helpers and cross-function reentrancy).
 
-List all built-in rules in text or JSON:
-
-```bash
-aegis rules
-aegis rules -format json
-```
-
-Create a starter `.aegis.toml` in the current directory (exits non-zero if the file already exists):
-
-```bash
-aegis init
-```
-
-Print the version:
-
-```bash
-aegis version
-```
-
-## On-chain Aegis Registry realm
-
-The repository includes the on-chain Aegis Registry realm at `realm/r/fluxen/aegis` (deployed at `gno.land/r/fluxen/aegis`). It stores deterministic audit attestations keyed by realm path, including the SHA-256 source hash, security score, letter grade, severity counts, auditor address, block height, and `aegis` version.
-
-Use [scripts/deploy-onyx.sh](scripts/deploy-onyx.sh) to test, self-scan, and deploy the registry realm without hardcoding keys or mnemonics:
-
-```bash
-# Dry run: runs gno test, aegis scan -fail-on info, and prints the gnokey command
-./scripts/deploy-onyx.sh
-
-# Broadcast using your local gnokey account
-KEY_NAME=mykey CHAIN_ID=onyx ./scripts/deploy-onyx.sh --broadcast
-```
-
-## Built-in rules
-
-`aegis` builds a package-wide call graph across all `.gno` files in a target so rules like `AEG001`, `AEG002`, and `AEG006` track helper calls across files.
-
-| ID | Severity | Category | Description |
+| ID | Severity | Category | What it catches |
 | --- | --- | --- | --- |
-| `AEG001` | high | access-control | Exported realm function mutates package state or moves coins without checking caller or origin. |
-| `AEG002` | high | realm-crossing | Misuse of `cur realm` or `crossing()` (missing parameter, wrong position, duplicate call, or `PreviousRealm()` in a non-crossing helper). |
-| `AEG003` | critical | access-control | `OriginCaller()` used for authorization, which allows phishing through an intermediary realm. |
-| `AEG004` | medium | access-control | Hardcoded Bech32 `g1...` address in non-test contract logic. |
-| `AEG005` | high | value-transfer | `OriginSend()` coins indexed or read without validating length, denom, and amount, or `SendCoins()` called with an unvalidated amount. |
-| `AEG006` | critical | reentrancy | Package-level state mutated after an external realm call or `SendCoins()` transfer (Checks-Effects-Interactions violation). |
+| `AEG001` | high | access-control | Exported realm function mutates state or moves coins without a caller/origin check. |
+| `AEG002` | high | realm-crossing | `cur realm` / `crossing()` misuse (missing param, wrong position, duplicate, non-crossing `PreviousRealm()`). |
+| `AEG003` | critical | access-control | `OriginCaller()` used for authorization (`tx.origin` phishing). |
+| `AEG004` | medium | access-control | Hardcoded Bech32 `g1...` address in non-test code. |
+| `AEG005` | high | value-transfer | `OriginSend()` indexed or read without length, denom, and positive amount checks, or unvalidated `SendCoins()` amount. |
+| `AEG006` | critical | reentrancy | State mutation after an external `gno.land/r/...` call or `SendCoins()` transfer. |
 | `AEG007` | medium | dos | Unbounded `Iterate()`, `ReverseIterate()`, or `IterateByOffset()` whose callback never returns `true`. |
-| `AEG008` | medium | reliability | Explicit `panic()` or package-level state mutation inside `Render()`. |
-| `AEG009` | medium | error-handling | Error return value from a fallible call discarded with `_`. |
-| `AEG010` | high | determinism | `for ... range` over a Go map without collecting and sorting keys. |
-| `AEG011` | medium | determinism | `float32` or `float64` types, conversions, or arithmetic in non-test contract code. |
+| `AEG008` | medium | reliability | Explicit `panic()` or state mutation inside `Render()`. |
+| `AEG009` | medium | error-handling | Error return discarded with `_` on fallible calls. |
+| `AEG010` | high | determinism | `for ... range` over a Go `map` without sorting keys. |
+| `AEG011` | medium | determinism | `float32` / `float64` types, conversions, or arithmetic in contract code. |
 | `AEG012` | medium | reliability | `panic()`, `SendCoins()`, or external realm call inside `init()`. |
-| `AEG013` | high | randomness | Block height or block timestamp used as a source of randomness. |
-| `AEG014` | high | arithmetic | Narrowing or sign-changing integer conversion on a coin or token amount without a bounds check. |
+| `AEG013` | high | randomness | Block height or timestamp used as randomness. |
+| `AEG014` | high | arithmetic | Unchecked integer narrowing or sign-changing cast on amount/balance expressions. |
 
-## Inline ignore comments
+## Suppression and configuration
 
-Suppress findings on a specific line by placing a comment on the line above or at the end of the line:
+Suppress a finding inline (same line or line above) or per file:
 
 ```go
 //aegis:ignore AEG001
-func PublicDeposit() {
-    totalDeposits++
-}
+func PublicMint() { ... }
 
-x := uint64(amount) // aegis:ignore AEG014 -- validated by caller
+x := uint64(amount) // aegis:ignore AEG014 -- checked by caller
+//aegis:ignore-file AEG011
 ```
 
-Omit rule IDs to ignore all rules on that line (`//aegis:ignore`).
-
-Suppress rules for an entire file with a file-level directive:
-
-```go
-//aegis:ignore-file AEG004
-```
-
-Or ignore all rules in a file with `//aegis:ignore-file`.
-
-## Configuration
-
-`aegis` automatically loads `.aegis.toml` from the current working directory if it exists. You can also pass `-config <path>` to `aegis scan`, `aegis attest`, or `aegis serve`.
-
-See [.aegis.example.toml](.aegis.example.toml) for a starter file:
+Auto-loaded `.aegis.toml` (see [.aegis.example.toml](.aegis.example.toml)):
 
 ```toml
 min_severity = "info"
 disabled_rules = []
-exclude = [
-  "*_filetest.gno",
-  "testdata",
-]
+exclude = ["*_filetest.gno", "testdata"]
 include_tests = false
-rpc_url = "https://rpc.gno.land:443"
+rpc_url = "https://rpc.onyx.testnets.gno.land:443"
 
 [severity_overrides]
 # AEG009 = "high"
 ```
 
-## GitHub Action and SARIF upload
+## On-chain registry realm
 
-This repository includes a composite GitHub Action in [action.yml](action.yml). It builds `aegis`, scans your contract path, and can write a SARIF 2.1.0 report for GitHub Code Scanning.
+`realm/r/fluxen/aegis` stores verified audit attestations in `avl.Tree` (`Publish`, `Endorse`, `Dispute`, `GetLatest`, `Render`).
 
-```yaml
-name: Security scan
+```bash
+# Dry run: runs gno test, aegis self-audit, and prints gnokey addpkg command
+./scripts/deploy-onyx.sh
 
-on:
-  push:
-    branches: [main]
-  pull_request:
-
-jobs:
-  aegis:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Run aegis
-        id: aegis
-        uses: elangrr/aegis@main
-        with:
-          path: ./r
-          format: text
-          fail-on: high
-          sarif-file: aegis.sarif
-
-      - name: Upload SARIF to GitHub Code Scanning
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
-        with:
-          sarif_file: ${{ steps.aegis.outputs.sarif-file }}
+# Broadcast with your local gnokey account
+KEY_NAME=mykey CHAIN_ID=onyx ./scripts/deploy-onyx.sh --broadcast
 ```
 
-Available action inputs: `path` (default `.`), `config`, `format` (default `text`), `fail-on` (default `high`), `sarif-file`, and `go-version` (default `1.22`).
+## GitHub Action (SARIF)
+
+```yaml
+- uses: elangrr/aegis@main
+  with:
+    path: ./r
+    fail-on: high
+    sarif-file: aegis.sarif
+```
+
+## Agent and contributor reference
+
+Repository layout (Go stdlib only):
+- `cmd/aegis`: CLI entrypoint and flag handling
+- `internal/analyzer`: `.gno` AST loader, `PackageContext` call graph, `//aegis:ignore` engine
+- `internal/rules`: `AEG001`..`AEG014` implementations and vulnerable/safe test fixtures
+- `internal/fetcher`: read-only Tendermint2 `vm/qfile` RPC client
+- `internal/attest`: SHA-256 source hasher, 0-100 scorer, `gnokey` and Adena payload builders
+- `internal/explorer`: live Onyx realm audit cache and scoreboard
+- `internal/web`: embedded offline web UI (`static/index.html`) and JSON API (`/api/scan/source`, `/api/scan/realm`, `/api/explorer`, `/api/explorer/audit`, `/api/attest/payload`, `/api/rules`)
+- `internal/report`: text, JSON, and SARIF 2.1.0 formatters
+- `realm/r/fluxen/aegis`: on-chain Gno 0.9 audit registry realm
+
+Test commands:
+
+```bash
+go test -race ./...
+(cd realm/r/fluxen/aegis && gno test -v .)
+aegis scan -score -fail-on info ./realm/r/fluxen/aegis
+```
 
 ## License
 
