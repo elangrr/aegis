@@ -1052,7 +1052,7 @@
     <section class="panel">
       <div class="tabs" role="tablist">
         <button type="button" class="tab active" data-tab="explorer" role="tab" aria-selected="true">Onyx Explorer</button>
-        <button type="button" class="tab" data-tab="source" role="tab" aria-selected="false">Paste .gno Code</button>
+        <button type="button" class="tab" data-tab="source" role="tab" aria-selected="false">Local / Paste .gno</button>
         <button type="button" class="tab" data-tab="realm" role="tab" aria-selected="false">Audit Live Realm</button>
       </div>
 
@@ -1061,7 +1061,7 @@
         <div class="row">
           <div class="field" style="flex: 1.4;">
             <label for="explorerRealmInput">Quick-Audit Realm Path</label>
-            <input type="text" id="explorerRealmInput" value="gno.land/r/demo/boards" placeholder="gno.land/r/..." spellcheck="false">
+            <input type="text" id="explorerRealmInput" value="" placeholder="https://onyx.testnets.gno.land/r/... or gno.land/r/..." spellcheck="false">
           </div>
           <div class="field" style="flex: 1;">
             <label for="explorerRpcPreset">RPC Network</label>
@@ -1124,25 +1124,30 @@
         </div>
       </div>
 
-      <!-- Tab 2: Paste .gno Code -->
+      <!-- Tab 2: Local / Paste .gno Code -->
       <div class="tab-body hidden" id="tab-source">
         <div class="row-between">
-          <div class="field" style="max-width: 260px;">
+          <div class="field" style="max-width: 220px;">
             <label for="filenameInput">Filename</label>
             <input type="text" id="filenameInput" value="realm.gno" spellcheck="false">
           </div>
           <div class="row" style="margin-top: 16px;">
+            <input type="file" id="uploadFilesInput" multiple accept=".gno" hidden>
+            <input type="file" id="uploadFolderInput" webkitdirectory multiple hidden>
+            <button type="button" id="uploadFilesBtn">Upload .gno</button>
+            <button type="button" id="uploadFolderBtn">Upload Folder</button>
             <button type="button" id="toggleSourceAnnotBtn" class="subtle">Annotated View</button>
             <button type="button" id="loadExampleBtn">Load Vulnerable Example</button>
             <button type="button" class="primary" id="scanSourceBtn">Scan Source</button>
           </div>
         </div>
-        <textarea id="sourceInput" class="code-editor" spellcheck="false" placeholder="Paste Gno.land realm or package code here... (Ctrl/Cmd + Enter to scan)"></textarea>
+        <textarea id="sourceInput" class="code-editor" spellcheck="false" placeholder="Paste .gno code here, or click Upload .gno / Upload Folder to scan a local realm... (Ctrl/Cmd + Enter to scan)"></textarea>
         <div id="sourceAnnotWrap" class="source-viewer-section hidden">
           <div class="viewer-header">
             <span class="viewer-title">Inline Annotated Source</span>
             <button type="button" class="subtle" id="backToEditorBtn">Edit Code</button>
           </div>
+          <div class="file-tabs" id="sourceFileTabs"></div>
           <div class="code-viewer" id="sourceCodeViewer"></div>
         </div>
       </div>
@@ -1151,8 +1156,8 @@
       <div class="tab-body hidden" id="tab-realm">
         <div class="row">
           <div class="field" style="flex: 1.3;">
-            <label for="realmPathInput">Realm / Package Path</label>
-            <input type="text" id="realmPathInput" value="gno.land/r/demo/boards" placeholder="gno.land/r/demo/boards" spellcheck="false">
+            <label for="realmPathInput">Realm / Package Path or Onyx URL</label>
+            <input type="text" id="realmPathInput" value="" placeholder="https://onyx.testnets.gno.land/r/... or gno.land/r/..." spellcheck="false">
           </div>
           <div class="field" style="flex: 1;">
             <label for="realmRpcPreset">RPC Selector</label>
@@ -1168,11 +1173,8 @@
           </div>
         </div>
         <div class="row-between">
-          <div class="chips">
-            <span>Examples:</span>
-            <button type="button" class="chip" data-realm="gno.land/r/demo/boards">r/demo/boards</button>
-            <button type="button" class="chip" data-realm="gno.land/r/demo/users">r/demo/users</button>
-            <button type="button" class="chip" data-realm="gno.land/r/demo/grc20factory">r/demo/grc20factory</button>
+          <div class="hint" style="font-size:12px; color:var(--text-muted);">
+            Paste a deployed realm URL or <code>gno.land/r/...</code> path that exists on the selected RPC network.
           </div>
           <button type="button" class="primary" id="scanRealmBtn">Fetch &amp; Audit Realm</button>
         </div>
@@ -1924,6 +1926,91 @@ func Render(path string) string {
     }
   }
 
+  async function scanUploadedFiles(fileList) {
+    showError("");
+    const gnoFiles = Array.from(fileList || []).filter((f) => f.name.endsWith(".gno"));
+    if (gnoFiles.length === 0) {
+      showError("No .gno files selected.");
+      return;
+    }
+
+    const filesMap = {};
+    let targetName = "local-realm";
+    for (const f of gnoFiles) {
+      const rel = (f.webkitRelativePath && f.webkitRelativePath.trim()) ? f.webkitRelativePath : f.name;
+      if (f.webkitRelativePath && f.webkitRelativePath.includes("/")) {
+        targetName = f.webkitRelativePath.split("/")[0];
+      }
+      filesMap[rel] = await f.text();
+    }
+
+    const names = Object.keys(filesMap).sort();
+    if (names.length === 1) {
+      $("filenameInput").value = names[0];
+      $("sourceInput").value = filesMap[names[0]];
+      await scanSource();
+      setSourceAnnotMode(true);
+      return;
+    }
+
+    const btn = $("scanSourceBtn");
+    btn.disabled = true;
+    btn.textContent = "Scanning...";
+    try {
+      const resp = await fetch("/api/scan/files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target: targetName,
+          files: filesMap,
+          min_severity: $("minSeverity").value,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+      applyAuditState({
+        payload: data,
+        result: data.result,
+        score: data.score,
+        sourceHash: data.source_hash,
+        attestation: data.attestation,
+        gnokeyCmd: data.gnokey_cmd,
+        adenaPayload: data.adena_payload,
+        files: data.files || filesMap,
+      });
+      setSourceAnnotMode(true);
+      renderSourceUploadedTabs(names[0], 0);
+    } catch (err) {
+      showError(err.message || String(err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Scan Source";
+    }
+  }
+
+  function renderSourceUploadedTabs(activeName, highlightLine) {
+    const tabsEl = $("sourceFileTabs");
+    const names = Object.keys(state.activeFiles || {}).sort();
+    if (names.length <= 1) {
+      tabsEl.innerHTML = "";
+      if (names.length === 1) {
+        renderAnnotatedCode($("sourceCodeViewer"), names[0], state.activeFiles[names[0]], highlightLine || 0);
+      }
+      return;
+    }
+    const chosen = activeName && state.activeFiles[activeName] !== undefined ? activeName : names[0];
+    tabsEl.innerHTML = names.map((name) => {
+      const cls = name === chosen ? "file-tab active" : "file-tab";
+      return `<button type="button" class="${cls}" data-src-file="${esc(name)}">${esc(name)}</button>`;
+    }).join("");
+    tabsEl.querySelectorAll(".file-tab").forEach((b) => {
+      b.addEventListener("click", () => renderSourceUploadedTabs(b.dataset.srcFile, 0));
+    });
+    renderAnnotatedCode($("sourceCodeViewer"), chosen, state.activeFiles[chosen], highlightLine || 0);
+  }
+
   // ---- Audit Live Realm ----
   async function scanRealm() {
     const btn = $("scanRealmBtn");
@@ -2215,6 +2302,16 @@ func Render(path string) string {
   $("backToEditorBtn").addEventListener("click", () => setSourceAnnotMode(false));
 
   $("scanSourceBtn").addEventListener("click", scanSource);
+  $("uploadFilesBtn").addEventListener("click", () => $("uploadFilesInput").click());
+  $("uploadFolderBtn").addEventListener("click", () => $("uploadFolderInput").click());
+  $("uploadFilesInput").addEventListener("change", (e) => {
+    scanUploadedFiles(e.target.files);
+    e.target.value = "";
+  });
+  $("uploadFolderInput").addEventListener("change", (e) => {
+    scanUploadedFiles(e.target.files);
+    e.target.value = "";
+  });
   $("scanRealmBtn").addEventListener("click", scanRealm);
   $("downloadJsonBtn").addEventListener("click", downloadJSON);
 

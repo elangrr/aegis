@@ -78,6 +78,7 @@ func newHandler(engine *analyzer.Engine, cfg config.Config, customFetcher FetchF
 	mux.HandleFunc("/favicon.ico", s.handleLogo)
 	mux.HandleFunc("/api/rules", s.handleRules)
 	mux.HandleFunc("/api/scan/source", s.handleScanSource)
+	mux.HandleFunc("/api/scan/files", s.handleScanFiles)
 	mux.HandleFunc("/api/scan/realm", s.handleScanRealm)
 	mux.HandleFunc("/api/explorer", s.handleExplorerList)
 	mux.HandleFunc("/api/explorer/audit", s.handleExplorerAudit)
@@ -228,6 +229,75 @@ func (s *server) handleScanSource(w http.ResponseWriter, r *http.Request) {
 		Attestation:  att,
 		GnokeyCmd:    gnokeyCmd,
 		AdenaPayload: adenaPayload,
+	})
+}
+
+type scanFilesRequest struct {
+	Target      string            `json:"target"`
+	Files       map[string]string `json:"files"`
+	MinSeverity string            `json:"min_severity"`
+}
+
+func (s *server) handleScanFiles(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	var req scanFilesRequest
+	if err := decodeJSONBody(w, r, maxSourceRequestBytes*2, &req); err != nil {
+		status := http.StatusBadRequest
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+
+	if len(req.Files) == 0 {
+		writeError(w, http.StatusBadRequest, "files must not be empty")
+		return
+	}
+
+	opts, err := s.buildOptions(req.MinSeverity)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	target := strings.TrimSpace(req.Target)
+	if target == "" {
+		target = "local-realm"
+	}
+
+	rawFiles := make(map[string][]byte, len(req.Files))
+	outFiles := make(map[string]string, len(req.Files))
+	for name, content := range req.Files {
+		clean := strings.TrimSpace(name)
+		if clean == "" || !strings.HasSuffix(clean, ".gno") {
+			continue
+		}
+		rawFiles[clean] = []byte(content)
+		outFiles[clean] = content
+	}
+	if len(rawFiles) == 0 {
+		writeError(w, http.StatusBadRequest, "no .gno files provided")
+		return
+	}
+
+	res := s.engine.AnalyzeFiles(target, rawFiles, opts)
+	att := attest.BuildAttestation(target, rawFiles, res, aegisVersion)
+	rpcURL := s.effectiveRPCURL("")
+	writeJSON(w, http.StatusOK, scanRealmResponse{
+		Result:       res,
+		Files:        outFiles,
+		Score:        att.Score,
+		SourceHash:   att.SourceHash,
+		Attestation:  att,
+		GnokeyCmd:    attest.FormatGnokeyCommand(att, attest.DefaultRegistryPath, defaultKeyName, rpcURL),
+		AdenaPayload: attest.BuildAdenaPayload(att, attest.DefaultRegistryPath),
 	})
 }
 
