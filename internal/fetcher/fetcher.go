@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	// DefaultRPCURL is the default Gno.land Tendermint2 RPC endpoint.
-	DefaultRPCURL = "https://rpc.gno.land:443"
+	// DefaultRPCURL is the default Gno.land Onyx testnet Tendermint2 RPC endpoint.
+	DefaultRPCURL = "https://rpc.onyx.testnets.gno.land:443"
 
 	defaultTimeout     = 15 * time.Second
 	maxRealmFiles      = 64
@@ -65,6 +65,10 @@ func NormalizeRealmPath(raw string) (string, error) {
 	}
 
 	segments := strings.Split(p, "/")
+	if len(segments) >= 3 && strings.HasSuffix(strings.ToLower(segments[0]), ".gno.land") && (segments[1] == "r" || segments[1] == "p") {
+		segments[0] = "gno.land"
+		p = strings.Join(segments, "/")
+	}
 	if len(segments) < 2 {
 		return "", fmt.Errorf("invalid realm path %q: expected at least domain and package path", raw)
 	}
@@ -183,7 +187,7 @@ type abciRPCResponse struct {
 func abciQueryFile(ctx context.Context, client *http.Client, rpcURL, dataPath string) ([]byte, error) {
 	params := url.Values{}
 	params.Set("path", strconv.Quote("vm/qfile"))
-	params.Set("data", strconv.Quote(dataPath))
+	params.Set("data", strconv.Quote(base64.StdEncoding.EncodeToString([]byte(dataPath))))
 	endpoint := rpcURL + "/abci_query?" + params.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)

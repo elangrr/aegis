@@ -180,7 +180,9 @@ func TestHandleScanRealm_AgainstMockRPC(t *testing.T) {
 	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 
 	rpcSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		dataParam, _ := strconv.Unquote(r.URL.Query().Get("data"))
+		dataB64, _ := strconv.Unquote(r.URL.Query().Get("data"))
+		decoded, _ := base64.StdEncoding.DecodeString(dataB64)
+		dataParam := string(decoded)
 		var out string
 		switch dataParam {
 		case realm:

@@ -60,6 +60,18 @@ func b64(s string) string {
 	return base64.StdEncoding.EncodeToString([]byte(s))
 }
 
+func decodeDataParam(raw string) (string, error) {
+	unquoted, err := strconv.Unquote(raw)
+	if err != nil {
+		return "", err
+	}
+	decoded, err := base64.StdEncoding.DecodeString(unquoted)
+	if err != nil {
+		return "", err
+	}
+	return string(decoded), nil
+}
+
 func TestFetchRealm_ResponseBaseLayout(t *testing.T) {
 	const realm = "gno.land/r/demo/boards"
 	files := map[string]string{
@@ -78,7 +90,7 @@ func TestFetchRealm_ResponseBaseLayout(t *testing.T) {
 		if gotPath := r.URL.Query().Get("path"); gotPath != `"vm/qfile"` {
 			t.Errorf("unexpected abci path param: %q", gotPath)
 		}
-		dataParam, err := strconv.Unquote(r.URL.Query().Get("data"))
+		dataParam, err := decodeDataParam(r.URL.Query().Get("data"))
 		if err != nil {
 			http.Error(w, "bad data param", http.StatusBadRequest)
 			return
@@ -139,7 +151,7 @@ func TestFetchRealm_ValueLayout(t *testing.T) {
 	const src = "package counter\n\nvar count int\n"
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		dataParam, _ := strconv.Unquote(r.URL.Query().Get("data"))
+		dataParam, _ := decodeDataParam(r.URL.Query().Get("data"))
 		var payload string
 		switch dataParam {
 		case realm:
@@ -179,7 +191,7 @@ func TestFetchRealm_MaxFilesLimit(t *testing.T) {
 	}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		dataParam, _ := strconv.Unquote(r.URL.Query().Get("data"))
+		dataParam, _ := decodeDataParam(r.URL.Query().Get("data"))
 		var payload string
 		if dataParam == realm {
 			payload = listing.String()

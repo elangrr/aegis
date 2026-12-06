@@ -399,7 +399,7 @@ func TestQueryOnChainAttestation_MockRPC(t *testing.T) {
 	if gotPath != strconv.Quote("vm/qrender") {
 		t.Fatalf("expected path %s, got %s", strconv.Quote("vm/qrender"), gotPath)
 	}
-	wantData := strconv.Quote(DefaultRegistryPath + ":gno.land/r/demo/boards")
+	wantData := strconv.Quote(base64.StdEncoding.EncodeToString([]byte(DefaultRegistryPath + ":gno.land/r/demo/boards")))
 	if gotData != wantData {
 		t.Fatalf("expected data %s, got %s", wantData, gotData)
 	}

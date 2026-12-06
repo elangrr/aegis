@@ -41,11 +41,11 @@ type Explorer struct {
 }
 
 var defaultFeaturedRealms = []string{
+	"gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/mandate",
+	"gno.land/r/sys/users",
 	"gno.land/r/demo/boards",
 	"gno.land/r/demo/users",
-	"gno.land/r/demo/grc20factory",
 	"gno.land/r/fluxen/aegis",
-	"gno.land/r/sys/users",
 }
 
 // DefaultFeaturedRealms returns a curated list of well-known Gno.land / Onyx realms.

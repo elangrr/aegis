@@ -1056,7 +1056,7 @@
           <div class="field" style="flex: 1;">
             <label for="explorerRpcPreset">RPC Network</label>
             <select id="explorerRpcPreset">
-              <option value="https://rpc.onyx.gno.land:443">Onyx Testnet (rpc.onyx.gno.land)</option>
+              <option value="https://rpc.onyx.testnets.gno.land:443">Onyx Testnet (rpc.onyx.testnets.gno.land)</option>
               <option value="https://rpc.gno.land:443">Portal Loop (rpc.gno.land)</option>
               <option value="custom">Custom RPC URL...</option>
             </select>
@@ -1148,14 +1148,14 @@
           <div class="field" style="flex: 1;">
             <label for="realmRpcPreset">RPC Selector</label>
             <select id="realmRpcPreset">
-              <option value="https://rpc.onyx.gno.land:443">Onyx Testnet (rpc.onyx.gno.land)</option>
+              <option value="https://rpc.onyx.testnets.gno.land:443">Onyx Testnet (rpc.onyx.testnets.gno.land)</option>
               <option value="https://rpc.gno.land:443">Portal Loop (rpc.gno.land)</option>
               <option value="custom">Custom RPC URL...</option>
             </select>
           </div>
           <div class="field hidden" id="realmCustomRpcWrap" style="flex: 1.1;">
             <label for="rpcUrlInput">Custom Tendermint2 RPC URL</label>
-            <input type="text" id="rpcUrlInput" value="https://rpc.onyx.gno.land:443" placeholder="https://rpc.onyx.gno.land:443" spellcheck="false">
+            <input type="text" id="rpcUrlInput" value="https://rpc.onyx.testnets.gno.land:443" placeholder="https://rpc.onyx.testnets.gno.land:443" spellcheck="false">
           </div>
         </div>
         <div class="row-between">
@@ -1409,7 +1409,7 @@ func Render(path string) string {
   function getSelectedRPC(presetId, customInputId) {
     const preset = $(presetId).value;
     if (preset === "custom") {
-      return $(customInputId).value.trim() || "https://rpc.onyx.gno.land:443";
+      return $(customInputId).value.trim() || "https://rpc.onyx.testnets.gno.land:443";
     }
     return preset;
   }

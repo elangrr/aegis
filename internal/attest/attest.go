@@ -375,7 +375,7 @@ func QueryOnChainAttestation(ctx context.Context, rpcURL, registryPath, realmPat
 	queryData := reg + ":" + realm
 	params := url.Values{}
 	params.Set("path", strconv.Quote("vm/qrender"))
-	params.Set("data", strconv.Quote(queryData))
+	params.Set("data", strconv.Quote(base64.StdEncoding.EncodeToString([]byte(queryData))))
 	endpoint := normRPC + "/abci_query?" + params.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
