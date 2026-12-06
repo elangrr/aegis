@@ -112,7 +112,7 @@
     color: var(--text-muted);
   }
 
-  select, input[type="text"], textarea {
+  select, input[type="text"], input[type="password"], textarea {
     background: var(--bg);
     color: var(--text);
     border: 1px solid var(--border);
@@ -123,7 +123,7 @@
     transition: border-color 0.15s;
   }
 
-  select:focus, input[type="text"]:focus, textarea:focus {
+  select:focus, input[type="text"]:focus, input[type="password"]:focus, textarea:focus {
     border-color: var(--accent);
   }
 
@@ -299,7 +299,7 @@
     font-weight: 600;
   }
 
-  .field input[type="text"], .field select {
+  .field input[type="text"], .field input[type="password"], .field select {
     padding: 7px 10px;
     font-family: var(--mono);
     font-size: 12.5px;
@@ -824,6 +824,105 @@
     border: 1px solid rgba(63, 185, 80, 0.25);
     border-radius: 4px;
     padding: 6px 9px;
+  }
+
+  /* Opt-in BYOK AI Deep Review */
+  .ai-review-section {
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+
+  .ai-review-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    user-select: none;
+    list-style: none;
+  }
+
+  .ai-review-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .ai-review-summary:hover {
+    background: var(--surface-3);
+  }
+
+  .ai-review-body {
+    padding: 10px 14px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .ai-review-note {
+    font-size: 12px;
+    color: var(--text-muted);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+
+  .ai-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  @media (max-width: 720px) {
+    .ai-form-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .ai-summary-box {
+    font-size: 12.5px;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+
+  .ai-findings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  .ai-finding-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+
+  .ai-finding-card[data-sev="critical"] { border-left-color: var(--critical); }
+  .ai-finding-card[data-sev="high"] { border-left-color: var(--high); }
+  .ai-finding-card[data-sev="medium"] { border-left-color: var(--medium); }
+  .ai-finding-card[data-sev="low"] { border-left-color: var(--low); }
+  .ai-finding-card[data-sev="info"] { border-left-color: var(--info); }
+
+  .ai-exploit {
+    font-size: 12px;
+    color: var(--high);
+    background: rgba(242, 139, 60, 0.08);
+    border: 1px solid rgba(242, 139, 60, 0.25);
+    border-radius: 4px;
+    padding: 6px 9px;
+    margin-bottom: 8px;
   }
 
   /* Drawer & Modal */
@@ -1474,6 +1573,48 @@
           Select a realm in the Onyx Explorer, paste <code>.gno</code> source code, or audit a live realm to inspect findings and publish on-chain attestations.
         </div>
       </div>
+
+      <details class="ai-review-section" id="aiReviewSection">
+        <summary class="ai-review-summary">
+          <span>AI Deep Review (BYOK)</span>
+          <span class="badge-count" id="aiFindingsCount">0</span>
+        </summary>
+        <div class="ai-review-body">
+          <div class="ai-review-note">
+            Optional BYOK review for business-logic bugs. Keys stay in memory only and never affect the deterministic static score.
+          </div>
+          <div class="ai-form-grid">
+            <div class="field">
+              <label for="aiProviderSelect">Provider</label>
+              <select id="aiProviderSelect">
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="gemini">Gemini</option>
+                <option value="ollama">Ollama (local)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="aiModelInput">Model (optional)</label>
+              <input type="text" id="aiModelInput" placeholder="e.g. gpt-4o-mini, claude-sonnet" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="aiApiKeyInput">API Key</label>
+              <input type="password" id="aiApiKeyInput" placeholder="Held in memory only" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="aiBaseUrlInput">Base URL (optional)</label>
+              <input type="text" id="aiBaseUrlInput" placeholder="Optional custom base URL" autocomplete="off">
+            </div>
+          </div>
+          <div class="row-between">
+            <span class="hash-short" id="aiStatusText">No AI review run yet</span>
+            <button type="button" class="accent-btn" id="runAiReviewBtn">Run AI Review</button>
+          </div>
+          <div id="aiErrorBox" class="error-banner hidden" style="margin: 0;"></div>
+          <div id="aiSummaryBox" class="ai-summary-box hidden"></div>
+          <div class="ai-findings-list" id="aiFindingsList"></div>
+        </div>
+      </details>
     </section>
   </main>
 
@@ -3253,6 +3394,130 @@ func Render(path string) string {
     URL.revokeObjectURL(url);
   }
 
+  // ---- Opt-in BYOK AI Deep Review (in-memory key only, never persisted) ----
+  function renderAiFindings(resp) {
+    const list = $("aiFindingsList");
+    const summaryBox = $("aiSummaryBox");
+    const findings = Array.isArray(resp && resp.findings) ? resp.findings : [];
+    $("aiFindingsCount").textContent = String(findings.length);
+
+    const metaParts = [];
+    if (resp && resp.provider) metaParts.push(resp.provider);
+    if (resp && resp.model) metaParts.push(resp.model);
+    const headerLabel = metaParts.length > 0 ? `[${metaParts.join(" / ")}] ` : "";
+
+    if (resp && resp.summary) {
+      summaryBox.textContent = headerLabel + resp.summary;
+      summaryBox.classList.remove("hidden");
+    } else if (headerLabel) {
+      summaryBox.textContent = headerLabel + `${findings.length} AI finding(s) returned.`;
+      summaryBox.classList.remove("hidden");
+    } else {
+      summaryBox.classList.add("hidden");
+    }
+
+    if (findings.length === 0) {
+      list.innerHTML = `<div class="ai-review-note">No additional business-logic findings reported by the model.</div>`;
+      return;
+    }
+
+    list.innerHTML = findings.map((f) => {
+      const sev = String(f.severity || "info").toLowerCase();
+      const sevSafe = ["critical", "high", "medium", "low", "info"].includes(sev) ? sev : "info";
+      const loc = f.file ? (f.line ? `${f.file}:${f.line}` : f.file) : "";
+      return `
+        <div class="ai-finding-card" data-sev="${sevSafe}">
+          <div class="finding-head">
+            <span class="sev-pill ${sevSafe}">${esc(sevSafe)}</span>
+            <span class="rule-id">${esc(f.title || "AI Finding")}</span>
+            ${loc ? `<span class="loc">${esc(loc)}</span>` : ""}
+          </div>
+          ${f.explanation ? `<p class="finding-msg">${esc(f.explanation)}</p>` : ""}
+          ${f.exploit_scenario ? `<div class="ai-exploit"><strong>Exploit scenario:</strong> ${esc(f.exploit_scenario)}</div>` : ""}
+          ${f.recommendation ? `<div class="suggestion"><strong>Recommendation:</strong> ${esc(f.recommendation)}</div>` : ""}
+        </div>
+      `;
+    }).join("");
+  }
+
+  async function runAiReview() {
+    const errBox = $("aiErrorBox");
+    errBox.classList.add("hidden");
+    errBox.textContent = "";
+
+    let files = {};
+    if (state.activeFiles && Object.keys(state.activeFiles).length > 0) {
+      files = Object.assign({}, state.activeFiles);
+    } else {
+      const src = $("sourceInput").value;
+      if (src && src.trim()) {
+        const fname = ($("filenameInput").value || "").trim() || "realm.gno";
+        files[fname] = src;
+      }
+    }
+
+    if (Object.keys(files).length === 0) {
+      errBox.textContent = "Load a realm or paste .gno source code before running AI Deep Review.";
+      errBox.classList.remove("hidden");
+      return;
+    }
+
+    const provider = $("aiProviderSelect").value;
+    const model = ($("aiModelInput").value || "").trim();
+    const baseUrl = ($("aiBaseUrlInput").value || "").trim();
+    const apiKey = ($("aiApiKeyInput").value || "").trim();
+
+    if (provider !== "ollama" && !baseUrl && !apiKey) {
+      errBox.textContent = "Enter an API key for the selected provider (or select Ollama for local review).";
+      errBox.classList.remove("hidden");
+      return;
+    }
+
+    const btn = $("runAiReviewBtn");
+    const statusText = $("aiStatusText");
+    btn.disabled = true;
+    btn.textContent = "Reviewing...";
+    statusText.textContent = `Sending ${Object.keys(files).length} file(s) to ${provider}...`;
+
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (apiKey) {
+        headers["X-Aegis-AI-Key"] = apiKey;
+      }
+
+      const staticFindings = (state.lastResult && Array.isArray(state.lastResult.findings))
+        ? state.lastResult.findings
+        : [];
+
+      const resp = await fetch("/api/ai/review", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          provider,
+          model,
+          base_url: baseUrl,
+          files,
+          static_findings: staticFindings,
+        }),
+      });
+
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+
+      renderAiFindings(data);
+      statusText.textContent = `Completed (${Array.isArray(data.findings) ? data.findings.length : 0} finding(s))`;
+    } catch (err) {
+      errBox.textContent = "AI review error: " + (err.message || String(err));
+      errBox.classList.remove("hidden");
+      statusText.textContent = "AI review failed";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Run AI Review";
+    }
+  }
+
   // ---- Event Bindings ----
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
@@ -3345,6 +3610,12 @@ func Render(path string) string {
   $("closeRulesBtn").addEventListener("click", () => setDrawerOpen(false));
   $("drawerBackdrop").addEventListener("click", () => setDrawerOpen(false));
   $("ruleSearchInput").addEventListener("input", (e) => renderRules(e.target.value));
+  $("runAiReviewBtn").addEventListener("click", runAiReview);
+  $("aiProviderSelect").addEventListener("change", (e) => {
+    $("aiApiKeyInput").placeholder = e.target.value === "ollama"
+      ? "Not required for local Ollama"
+      : "Held in memory only";
+  });
 
   $("sourceInput").addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {

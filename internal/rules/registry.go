@@ -8,5 +8,6 @@ func All() []analyzer.Rule {
 	all = append(all, AuthRules()...)
 	all = append(all, ValueDoSRules()...)
 	all = append(all, SafetyRules()...)
+	all = append(all, AdvancedRules()...)
 	return all
 }

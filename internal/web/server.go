@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/elangrr/aegis/internal/ai"
 	"github.com/elangrr/aegis/internal/analyzer"
 	"github.com/elangrr/aegis/internal/attest"
 	"github.com/elangrr/aegis/internal/config"
@@ -43,16 +44,21 @@ const (
 // FetchFunc fetches a Gno.land realm's .gno files from an RPC endpoint.
 type FetchFunc func(ctx context.Context, realmPath, rpcURL string) (*fetcher.FetchResult, error)
 
+// AIReviewFunc runs an opt-in BYOK AI deep review for Gno source files.
+type AIReviewFunc func(ctx context.Context, req ai.ReviewRequest) (*ai.ReviewResponse, error)
+
 // Options configures optional capabilities of the aegis web handler and server.
 type Options struct {
 	WorkspaceDir  string
 	CustomFetcher FetchFunc
+	AIReviewer    AIReviewFunc
 }
 
 type server struct {
 	engine        *analyzer.Engine
 	cfg           config.Config
 	customFetcher FetchFunc
+	aiReviewer    AIReviewFunc
 	explorer      *explorer.Explorer
 	workspaceDir  string
 }
@@ -76,6 +82,10 @@ func NewHandlerWithOptions(engine *analyzer.Engine, cfg config.Config, opts Opti
 	if customFetcher == nil {
 		customFetcher = fetcher.FetchRealm
 	}
+	aiReviewer := opts.AIReviewer
+	if aiReviewer == nil {
+		aiReviewer = ai.Review
+	}
 
 	var workspaceRoot string
 	if trimmed := strings.TrimSpace(opts.WorkspaceDir); trimmed != "" {
@@ -96,6 +106,7 @@ func NewHandlerWithOptions(engine *analyzer.Engine, cfg config.Config, opts Opti
 		engine:        engine,
 		cfg:           cfg,
 		customFetcher: customFetcher,
+		aiReviewer:    aiReviewer,
 		explorer:      exp,
 		workspaceDir:  workspaceRoot,
 	}
@@ -109,6 +120,7 @@ func NewHandlerWithOptions(engine *analyzer.Engine, cfg config.Config, opts Opti
 	mux.HandleFunc("/api/scan/files", s.handleScanFiles)
 	mux.HandleFunc("/api/scan/realm", s.handleScanRealm)
 	mux.HandleFunc("/api/fix", s.handleFix)
+	mux.HandleFunc("/api/ai/review", s.handleAIReview)
 	mux.HandleFunc("/api/workspace/list", s.handleWorkspaceList)
 	mux.HandleFunc("/api/workspace/scan", s.handleWorkspaceScan)
 	mux.HandleFunc("/api/explorer", s.handleExplorerList)
@@ -1094,4 +1106,93 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+type aiReviewRequest struct {
+	Provider       string             `json:"provider"`
+	Model          string             `json:"model"`
+	BaseURL        string             `json:"base_url"`
+	Files          map[string]string  `json:"files"`
+	StaticFindings []analyzer.Finding `json:"static_findings"`
+}
+
+func parseAIProvider(raw string) (ai.Provider, bool) {
+	switch ai.Provider(strings.ToLower(strings.TrimSpace(raw))) {
+	case ai.ProviderOpenAI:
+		return ai.ProviderOpenAI, true
+	case ai.ProviderAnthropic:
+		return ai.ProviderAnthropic, true
+	case ai.ProviderGemini:
+		return ai.ProviderGemini, true
+	case ai.ProviderOllama:
+		return ai.ProviderOllama, true
+	default:
+		return "", false
+	}
+}
+
+func (s *server) handleAIReview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	var req aiReviewRequest
+	if err := decodeJSONBody(w, r, maxSourceRequestBytes*2, &req); err != nil {
+		status := http.StatusBadRequest
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+
+	provider, ok := parseAIProvider(req.Provider)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "provider must be one of: openai, anthropic, gemini, ollama")
+		return
+	}
+	if len(req.Files) == 0 {
+		writeError(w, http.StatusBadRequest, "files must not be empty")
+		return
+	}
+
+	// Read BYOK credential strictly from header; never log, persist, or echo it.
+	apiKey := strings.TrimSpace(r.Header.Get("X-Aegis-AI-Key"))
+	baseURL := strings.TrimSpace(req.BaseURL)
+	if provider != ai.ProviderOllama && baseURL == "" && apiKey == "" {
+		writeError(w, http.StatusBadRequest, "X-Aegis-AI-Key header is required for this provider")
+		return
+	}
+
+	resp, err := s.aiReviewer(r.Context(), ai.ReviewRequest{
+		Provider:       provider,
+		Model:          strings.TrimSpace(req.Model),
+		BaseURL:        baseURL,
+		APIKey:         apiKey,
+		Files:          req.Files,
+		StaticFindings: req.StaticFindings,
+	})
+	if err != nil {
+		msg := err.Error()
+		if apiKey != "" {
+			msg = strings.ReplaceAll(msg, apiKey, "[REDACTED]")
+		}
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("ai review failed: %s", msg))
+		return
+	}
+
+	if resp == nil {
+		resp = &ai.ReviewResponse{
+			Provider: provider,
+			Model:    strings.TrimSpace(req.Model),
+			Findings: []ai.Finding{},
+		}
+	}
+	if resp.Findings == nil {
+		resp.Findings = []ai.Finding{}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }

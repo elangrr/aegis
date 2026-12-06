@@ -24,6 +24,8 @@ import (
 	"github.com/elangrr/aegis/internal/attest"
 	"github.com/elangrr/aegis/internal/config"
 	"github.com/elangrr/aegis/internal/fetcher"
+	"github.com/elangrr/aegis/internal/fuzzer"
+	"github.com/elangrr/aegis/internal/mcp"
 	"github.com/elangrr/aegis/internal/report"
 	"github.com/elangrr/aegis/internal/rules"
 	"github.com/elangrr/aegis/internal/web"
@@ -76,6 +78,10 @@ func runWithRules(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Ru
 		return runScan(args[1:], stdout, stderr, ruleSet)
 	case "attest":
 		return runAttest(args[1:], stdout, stderr, ruleSet)
+	case "fuzz":
+		return runFuzz(args[1:], stdout, stderr)
+	case "mcp":
+		return runMCP(args[1:], stdout, stderr, ruleSet)
 	case "serve", "server":
 		return runServe(args[1:], stdout, stderr, ruleSet)
 	case "rules":
@@ -102,6 +108,8 @@ func printUsage(w io.Writer) {
 Commands:
   scan     Analyze local .gno files or a live Gno.land realm
   attest   Generate a key-free audit attestation for gnokey or Adena
+  fuzz     Run dynamic adversarial fuzzing against exported realm functions
+  mcp      Start the stdio JSON-RPC 2.0 MCP server for AI coding agents
   serve    Start the local web UI and Onyx Security Explorer
   rules    List built-in security rules
   init     Create a starter .aegis.toml in the current directory
@@ -1001,5 +1009,166 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	}
 
 	fmt.Fprintf(stdout, "Created %s\n", defaultConfigFile)
+	return 0
+}
+
+func runFuzz(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("fuzz", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var (
+		maxCases  int
+		gnoBin    string
+		formatStr string
+	)
+
+	fs.IntVar(&maxCases, "max-cases", 8, "maximum generated adversarial cases per exported function")
+	fs.StringVar(&gnoBin, "gno-bin", "", "path to gno binary (defaults to gno in PATH)")
+	fs.StringVar(&formatStr, "format", "text", "output format: text or json")
+
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: aegis fuzz [flags] [dir]")
+		fs.PrintDefaults()
+	}
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+
+	format := strings.ToLower(strings.TrimSpace(formatStr))
+	if format != "text" && format != "json" {
+		fmt.Fprintf(stderr, "aegis fuzz: invalid -format %q (expected text or json)\n", formatStr)
+		return 2
+	}
+	if maxCases <= 0 {
+		fmt.Fprintf(stderr, "aegis fuzz: -max-cases must be greater than 0 (got %d)\n", maxCases)
+		return 2
+	}
+	if fs.NArg() > 1 {
+		fmt.Fprintln(stderr, "aegis fuzz: expected at most one target directory")
+		return 2
+	}
+
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	rep, err := fuzzer.Run(ctx, dir, fuzzer.Options{
+		GnoBin:   strings.TrimSpace(gnoBin),
+		MaxCases: maxCases,
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "aegis fuzz: %v\n", err)
+		return 1
+	}
+
+	if format == "json" {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(rep); err != nil {
+			fmt.Fprintf(stderr, "aegis fuzz: encode json: %v\n", err)
+			return 1
+		}
+	} else {
+		writeFuzzTextReport(stdout, rep)
+	}
+
+	if rep.Error != "" || rep.Panicked > 0 {
+		return 1
+	}
+	return 0
+}
+
+func writeFuzzTextReport(w io.Writer, rep *fuzzer.Report) {
+	fmt.Fprintf(w, "Target:        %s\n", rep.TargetDir)
+	fmt.Fprintf(w, "Targets found: %d\n", rep.TargetsFound)
+	fmt.Fprintf(w, "Cases run:     %d\n", rep.CasesRun)
+	fmt.Fprintf(w, "Passed:        %d\n", rep.Passed)
+	fmt.Fprintf(w, "Panicked:      %d\n", rep.Panicked)
+	if rep.Error != "" {
+		fmt.Fprintf(w, "Error:         %s\n", rep.Error)
+	}
+
+	if len(rep.Cases) > 0 {
+		fmt.Fprintln(w)
+		for _, c := range rep.Cases {
+			status := "PASS"
+			if c.Panicked {
+				status = "PANIC"
+			} else if !c.Passed {
+				status = "FAIL"
+			}
+			gasInfo := ""
+			if c.Gas > 0 {
+				gasInfo = fmt.Sprintf(" (gas: %d)", c.Gas)
+			}
+			inputInfo := ""
+			if strings.TrimSpace(c.Input) != "" {
+				inputInfo = fmt.Sprintf(" input=%s", c.Input)
+			}
+			fmt.Fprintf(w, "  [%s] %s / %s%s%s\n", status, c.Function, c.CaseName, inputInfo, gasInfo)
+			if c.Panicked && strings.TrimSpace(c.Output) != "" {
+				for _, line := range strings.Split(strings.TrimSpace(c.Output), "\n") {
+					fmt.Fprintf(w, "         %s\n", line)
+				}
+			}
+		}
+	}
+}
+
+func runMCP(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) int {
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var (
+		configPath string
+		rpcURL     string
+	)
+
+	fs.StringVar(&configPath, "config", "", "path to .aegis.toml (auto-loads .aegis.toml in CWD if present)")
+	fs.StringVar(&rpcURL, "rpc", "", "RPC endpoint override (defaults to config rpc_url)")
+
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: aegis mcp [flags]")
+		fs.PrintDefaults()
+	}
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+
+	if fs.NArg() > 0 {
+		fmt.Fprintln(stderr, "aegis mcp: unexpected positional arguments")
+		return 2
+	}
+
+	cfg, err := loadConfig(configPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "aegis mcp: %v\n", err)
+		return 1
+	}
+	if trimmed := strings.TrimSpace(rpcURL); trimmed != "" {
+		cfg.RPCURL = trimmed
+	}
+
+	eng := analyzer.NewEngine(ruleSet)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := mcp.NewServer(eng, cfg).ServeStdio(ctx, os.Stdin, stdout); err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintf(stderr, "aegis mcp: %v\n", err)
+		return 1
+	}
 	return 0
 }

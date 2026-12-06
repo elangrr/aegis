@@ -549,3 +549,58 @@ func TestServeInvalidWorkspaceFails(t *testing.T) {
 		}
 	})
 }
+
+func TestFuzzHelpAndValidation(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"fuzz", "-h"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("fuzz -h failed with exit %d (stderr: %s)", code, stderr.String())
+	}
+	help := stderr.String()
+	for _, flagName := range []string{"-max-cases", "-gno-bin", "-format"} {
+		if !strings.Contains(help, flagName) {
+			t.Errorf("fuzz help missing %s:\n%s", flagName, help)
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"fuzz", "-format", "yaml"}, &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("expected exit 2 for invalid fuzz format, got %d", code)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"fuzz", "-max-cases", "0"}, &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("expected exit 2 for -max-cases 0, got %d", code)
+	}
+}
+
+func TestMCPHelpAndUsage(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"mcp", "-h"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("mcp -h failed with exit %d (stderr: %s)", code, stderr.String())
+	}
+	help := stderr.String()
+	for _, flagName := range []string{"-config", "-rpc"} {
+		if !strings.Contains(help, flagName) {
+			t.Errorf("mcp help missing %s:\n%s", flagName, help)
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"help"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("help failed with exit %d", code)
+	}
+	usage := stdout.String()
+	for _, cmd := range []string{"fuzz", "mcp"} {
+		if !strings.Contains(usage, cmd) {
+			t.Errorf("usage missing %q:\n%s", cmd, usage)
+		}
+	}
+}

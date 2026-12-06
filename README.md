@@ -53,8 +53,10 @@ sudo systemctl daemon-reload && sudo systemctl enable --now aegis
 | --- | --- |
 | `aegis scan [flags] [path]` | Analyze local `.gno` files or a live realm (`-realm`). Flags: `-score`, `-format text\|json\|sarif`, `-min-severity`, `-fail-on` (default `high`, or `none`), `-rpc`, `-config`, `-include-tests`. |
 | `aegis attest [flags] [path]` | Compute canonical SHA-256 source hash, 0-100 score (A-F), ready-to-run `gnokey maketx call`, and Adena `DoContract` payload (`-format text\|json\|adena`). Key-free. |
-| `aegis serve` / `aegis server` | Start the embedded Onyx Security Explorer web UI (`-addr 127.0.0.1:47310`, `-tailscale`, `-workspace <dir>`, `-d`/`-detach`, `-stop`, `-status`, `-systemd`, `-rpc`, `-config`). Includes single-finding Fix, Fix All, Undo/Redo, unified Diff Compare, and read-only server folder browsing when `-workspace` is set. |
-| `aegis rules` | Print all 14 built-in rules (`-format text\|json`). |
+| `aegis fuzz [flags] [dir]` | Generate and run adversarial Gno VM fuzz cases against exported realm functions (`-max-cases 8`, `-gno-bin`, `-format text\|json`). |
+| `aegis mcp [flags]` | Start the stdio JSON-RPC 2.0 MCP server for AI coding agents (`-config`, `-rpc`). |
+| `aegis serve` / `aegis server` | Start the embedded Onyx Security Explorer web UI (`-addr 127.0.0.1:47310`, `-tailscale`, `-workspace <dir>`, `-d`/`-detach`, `-stop`, `-status`, `-systemd`, `-rpc`, `-config`). Includes single-finding Fix, Fix All, Undo/Redo, unified Diff Compare, opt-in BYOK AI Deep Review, and read-only server folder browsing when `-workspace` is set. |
+| `aegis rules` | Print all 20 built-in rules (`-format text\|json`). |
 | `aegis init` | Write a starter `.aegis.toml` in the current directory. |
 | `aegis version` | Print version. |
 
@@ -63,7 +65,7 @@ Exit codes for `aegis scan`:
 - `1`: at least one finding met or exceeded `-fail-on`, or runtime error
 - `2`: invalid CLI flags or arguments
 
-## Rules (`AEG001` to `AEG014`)
+## Rules (`AEG001` to `AEG020`)
 
 `aegis` resolves package-wide call graphs across sibling `.gno` files (including Gno 0.9 `cur.Previous()` auth helpers and cross-function reentrancy).
 
@@ -83,6 +85,40 @@ Exit codes for `aegis scan`:
 | `AEG012` | medium | reliability | `panic()`, `SendCoins()`, or external realm call inside `init()`. |
 | `AEG013` | high | randomness | Block height or timestamp used as randomness. |
 | `AEG014` | high | arithmetic | Unchecked integer narrowing or sign-changing cast on amount/balance expressions. |
+| `AEG015` | high | access-control | `address` parameter stored in state or passed to coin/token transfers without `IsValid()` or non-empty check. |
+| `AEG016` | medium | arithmetic | Integer division before multiplication (`(a / b) * c`), causing precision loss in fee or share math. |
+| `AEG017` | medium | security | Raw HTML tags or unescaped dynamic Markdown links inside `Render()`. |
+| `AEG018` | medium | dos | Exported function appends to a package-level slice without a `len(...)` cap. |
+| `AEG019` | high | realm-crossing | Local variable shadows a `realm`-typed parameter inside a crossing function. |
+| `AEG020` | high | value-transfer | GRC20 `Transfer`, `TransferFrom`, `Mint`, `Burn`, or `Approve` called with an unvalidated amount parameter. |
+
+## Dynamic Fuzzing (`aegis fuzz`)
+
+Generate an isolated temporary `*_test.gno` harness for exported realm functions and run adversarial inputs in the local Gno VM:
+
+```bash
+aegis fuzz ./examples/vulnerable_vault
+aegis fuzz -max-cases 16 -format json ./realm/r/fluxen/aegis
+```
+
+## MCP Server (`aegis mcp`)
+
+Expose `aegis` tools to Claude Code, Cursor, or any stdio MCP client:
+
+```json
+{
+  "mcpServers": {
+    "aegis": {
+      "command": "aegis",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+## Opt-in BYOK AI Deep Review
+
+The web UI (`aegis serve`) includes a collapsible **AI Deep Review (BYOK)** panel backed by `POST /api/ai/review`. Bring your own key for OpenAI, Anthropic, Gemini, or point to local Ollama to hunt for business-logic bugs alongside static findings. API keys are sent only in the `X-Aegis-AI-Key` header, stay in browser memory only (never stored in `localStorage` or logged on disk), and AI findings never alter the deterministic static score.
 
 ## Suppression and configuration
 
@@ -136,12 +172,15 @@ KEY_NAME=mykey CHAIN_ID=onyx ./scripts/deploy-onyx.sh --broadcast
 Repository layout (Go stdlib only):
 - `cmd/aegis`: CLI entrypoint and flag handling
 - `internal/analyzer`: `.gno` AST loader, `PackageContext` call graph, `//aegis:ignore` engine
-- `internal/rules`: `AEG001`..`AEG014` implementations and vulnerable/safe test fixtures
+- `internal/rules`: `AEG001`..`AEG020` implementations and vulnerable/safe test fixtures
 - `internal/fetcher`: read-only Tendermint2 `vm/qfile` RPC client
 - `internal/attest`: SHA-256 source hasher, 0-100 scorer, `gnokey` and Adena payload builders
 - `internal/explorer`: live Onyx realm audit cache and scoreboard
 - `internal/fixer`: deterministic auto-fix engine (`AEG001`, `AEG003`, `AEG005`, `AEG006`, `AEG007`, `AEG008`, `AEG009`) and LCS unified diff builder
-- `internal/web`: embedded offline web UI (`static/index.html`) and JSON API (`/api/scan/source`, `/api/scan/files`, `/api/scan/realm`, `/api/fix`, `/api/workspace/list`, `/api/workspace/scan`, `/api/explorer`, `/api/explorer/audit`, `/api/attest/payload`, `/api/rules`)
+- `internal/fuzzer`: dynamic Gno VM adversarial fuzzer (`aegis fuzz`)
+- `internal/mcp`: zero-dependency stdio JSON-RPC 2.0 MCP server (`aegis mcp`)
+- `internal/ai`: opt-in BYOK LLM review client (OpenAI, Anthropic, Gemini, Ollama)
+- `internal/web`: embedded offline web UI (`static/index.html`) and JSON API (`/api/scan/source`, `/api/scan/files`, `/api/scan/realm`, `/api/fix`, `/api/ai/review`, `/api/workspace/list`, `/api/workspace/scan`, `/api/explorer`, `/api/explorer/audit`, `/api/attest/payload`, `/api/rules`)
 - `internal/report`: text, JSON, and SARIF 2.1.0 formatters
 - `examples/`: sample `vulnerable_vault` (Grade F) and `safe_vault` (Grade A) realms for local testing
 - `realm/r/fluxen/aegis`: on-chain Gno 0.9 audit registry realm

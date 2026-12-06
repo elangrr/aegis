@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elangrr/aegis/internal/ai"
 	"github.com/elangrr/aegis/internal/analyzer"
 	"github.com/elangrr/aegis/internal/attest"
 	"github.com/elangrr/aegis/internal/config"
@@ -931,4 +932,138 @@ func TestServeWithOptionsGracefulShutdown(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("ServeWithOptions did not shut down after context cancellation")
 	}
+}
+
+func TestHandleAIReview(t *testing.T) {
+	t.Run("plumbs X-Aegis-AI-Key header and returns AI findings", func(t *testing.T) {
+		var captured ai.ReviewRequest
+		mockReviewer := func(_ context.Context, req ai.ReviewRequest) (*ai.ReviewResponse, error) {
+			captured = req
+			return &ai.ReviewResponse{
+				Provider: req.Provider,
+				Model:    "gpt-4o-mini",
+				Summary:  "Reviewed 1 file.",
+				Findings: []ai.Finding{
+					{
+						Title:           "Rounding favors borrower",
+						Severity:        "high",
+						File:            "vault.gno",
+						Line:            12,
+						Explanation:     "Integer division truncates fee to zero for small withdrawals.",
+						ExploitScenario: "Attacker loops tiny withdrawals to bypass fees.",
+						Recommendation:  "Round fees up or enforce a minimum fee.",
+					},
+				},
+			}, nil
+		}
+
+		h := NewHandlerWithOptions(newTestEngine(), config.Default(), Options{AIReviewer: mockReviewer})
+		body, _ := json.Marshal(map[string]any{
+			"provider": "openai",
+			"model":    "gpt-4o-mini",
+			"files": map[string]string{
+				"vault.gno": "package vault\n\nfunc Withdraw() {}\n",
+			},
+			"static_findings": []analyzer.Finding{
+				{RuleID: "AEG001", Title: "Missing auth", Severity: analyzer.SeverityHigh, File: "vault.gno", Line: 3},
+			},
+		})
+
+		req := httptest.NewRequest(http.MethodPost, "/api/ai/review", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Aegis-AI-Key", "sk-test-secret-value")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST /api/ai/review status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+		}
+		if captured.Provider != ai.ProviderOpenAI {
+			t.Errorf("captured.Provider = %q, want openai", captured.Provider)
+		}
+		if captured.APIKey != "sk-test-secret-value" {
+			t.Errorf("captured.APIKey mismatch: got %q", captured.APIKey)
+		}
+		if len(captured.Files) != 1 || len(captured.StaticFindings) != 1 {
+			t.Errorf("unexpected captured files/findings: %d / %d", len(captured.Files), len(captured.StaticFindings))
+		}
+		if strings.Contains(rec.Body.String(), "sk-test-secret-value") {
+			t.Fatalf("response body leaked API key!")
+		}
+
+		var resp ai.ReviewResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if resp.Provider != ai.ProviderOpenAI || len(resp.Findings) != 1 || resp.Findings[0].Title != "Rounding favors borrower" {
+			t.Fatalf("unexpected response: %+v", resp)
+		}
+	})
+
+	t.Run("redacts API key from reviewer errors", func(t *testing.T) {
+		mockReviewer := func(_ context.Context, req ai.ReviewRequest) (*ai.ReviewResponse, error) {
+			return nil, fmt.Errorf("upstream rejected key %s", req.APIKey)
+		}
+		h := NewHandlerWithOptions(newTestEngine(), config.Default(), Options{AIReviewer: mockReviewer})
+		req := httptest.NewRequest(http.MethodPost, "/api/ai/review", strings.NewReader(`{"provider":"anthropic","files":{"a.gno":"package a"}}`))
+		req.Header.Set("X-Aegis-AI-Key", "test-ai-key-do-not-leak")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502 (body: %s)", rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "test-ai-key-do-not-leak") {
+			t.Fatalf("error response leaked API key: %s", rec.Body.String())
+		}
+	})
+
+	t.Run("ollama allowed without API key", func(t *testing.T) {
+		called := false
+		mockReviewer := func(_ context.Context, req ai.ReviewRequest) (*ai.ReviewResponse, error) {
+			called = true
+			return &ai.ReviewResponse{Provider: req.Provider, Model: req.Model}, nil
+		}
+		h := NewHandlerWithOptions(newTestEngine(), config.Default(), Options{AIReviewer: mockReviewer})
+		req := httptest.NewRequest(http.MethodPost, "/api/ai/review", strings.NewReader(`{"provider":"ollama","model":"llama3","files":{"a.gno":"package a"}}`))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK || !called {
+			t.Fatalf("status = %d, called = %v (body: %s)", rec.Code, called, rec.Body.String())
+		}
+	})
+
+	t.Run("method and validation errors", func(t *testing.T) {
+		h := NewHandlerWithOptions(newTestEngine(), config.Default(), Options{
+			AIReviewer: func(_ context.Context, req ai.ReviewRequest) (*ai.ReviewResponse, error) {
+				return &ai.ReviewResponse{Provider: req.Provider}, nil
+			},
+		})
+		for _, tc := range []struct {
+			name   string
+			method string
+			body   string
+			apiKey string
+			want   int
+		}{
+			{"wrong method", http.MethodGet, "", "", http.StatusMethodNotAllowed},
+			{"malformed json", http.MethodPost, `{bad`, "k", http.StatusBadRequest},
+			{"unsupported provider", http.MethodPost, `{"provider":"unknown","files":{"a.gno":"package a"}}`, "k", http.StatusBadRequest},
+			{"empty files", http.MethodPost, `{"provider":"openai","files":{}}`, "k", http.StatusBadRequest},
+			{"missing api key for openai", http.MethodPost, `{"provider":"openai","files":{"a.gno":"package a"}}`, "", http.StatusBadRequest},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := httptest.NewRequest(tc.method, "/api/ai/review", strings.NewReader(tc.body))
+				if tc.apiKey != "" {
+					r.Header.Set("X-Aegis-AI-Key", tc.apiKey)
+				}
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				if w.Code != tc.want {
+					t.Fatalf("status = %d, want %d (body: %s)", w.Code, tc.want, w.Body.String())
+				}
+			})
+		}
+	})
 }
