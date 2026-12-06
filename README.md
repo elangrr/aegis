@@ -35,7 +35,7 @@ aegis scan -realm -score -rpc https://rpc.onyx.testnets.gno.land:443 \
 
 # Start the web UI on 127.0.0.1:47310, detached in the background, or over Tailscale
 aegis serve
-aegis server -tailscale -d
+aegis server -tailscale -workspace ~/realms -d
 aegis server -status
 aegis server -stop
 ```
@@ -53,7 +53,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now aegis
 | --- | --- |
 | `aegis scan [flags] [path]` | Analyze local `.gno` files or a live realm (`-realm`). Flags: `-score`, `-format text\|json\|sarif`, `-min-severity`, `-fail-on` (default `high`, or `none`), `-rpc`, `-config`, `-include-tests`. |
 | `aegis attest [flags] [path]` | Compute canonical SHA-256 source hash, 0-100 score (A-F), ready-to-run `gnokey maketx call`, and Adena `DoContract` payload (`-format text\|json\|adena`). Key-free. |
-| `aegis serve` / `aegis server` | Start the embedded Onyx Security Explorer web UI (`-addr 127.0.0.1:47310`, `-tailscale`, `-d`/`-detach`, `-stop`, `-status`, `-systemd`, `-rpc`, `-config`). |
+| `aegis serve` / `aegis server` | Start the embedded Onyx Security Explorer web UI (`-addr 127.0.0.1:47310`, `-tailscale`, `-workspace <dir>`, `-d`/`-detach`, `-stop`, `-status`, `-systemd`, `-rpc`, `-config`). Includes single-finding Fix, Fix All, Undo/Redo, unified Diff Compare, and read-only server folder browsing when `-workspace` is set. |
 | `aegis rules` | Print all 14 built-in rules (`-format text\|json`). |
 | `aegis init` | Write a starter `.aegis.toml` in the current directory. |
 | `aegis version` | Print version. |
@@ -140,7 +140,8 @@ Repository layout (Go stdlib only):
 - `internal/fetcher`: read-only Tendermint2 `vm/qfile` RPC client
 - `internal/attest`: SHA-256 source hasher, 0-100 scorer, `gnokey` and Adena payload builders
 - `internal/explorer`: live Onyx realm audit cache and scoreboard
-- `internal/web`: embedded offline web UI (`static/index.html`) and JSON API (`/api/scan/source`, `/api/scan/realm`, `/api/explorer`, `/api/explorer/audit`, `/api/attest/payload`, `/api/rules`)
+- `internal/fixer`: deterministic auto-fix engine (`AEG001`, `AEG003`, `AEG005`, `AEG006`, `AEG007`, `AEG008`, `AEG009`) and LCS unified diff builder
+- `internal/web`: embedded offline web UI (`static/index.html`) and JSON API (`/api/scan/source`, `/api/scan/files`, `/api/scan/realm`, `/api/fix`, `/api/workspace/list`, `/api/workspace/scan`, `/api/explorer`, `/api/explorer/audit`, `/api/attest/payload`, `/api/rules`)
 - `internal/report`: text, JSON, and SARIF 2.1.0 formatters
 - `examples/`: sample `vulnerable_vault` (Grade F) and `safe_vault` (Grade A) realms for local testing
 - `realm/r/fluxen/aegis`: on-chain Gno 0.9 audit registry realm

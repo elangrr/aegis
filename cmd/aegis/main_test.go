@@ -492,9 +492,60 @@ func TestServeHelpIncludesRPCFlag(t *testing.T) {
 		t.Fatalf("serve -h failed with exit %d", code)
 	}
 	help := stderr.String()
-	for _, flagName := range []string{"-rpc", "-tailscale", "-addr"} {
+	for _, flagName := range []string{"-rpc", "-tailscale", "-addr", "-workspace"} {
 		if !strings.Contains(help, flagName) {
 			t.Errorf("serve help missing %s:\n%s", flagName, help)
 		}
 	}
+}
+
+func TestServeSystemdIncludesWorkspaceFlag(t *testing.T) {
+	ws := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"serve", "-systemd", "-workspace", ws}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("serve -systemd -workspace failed with exit %d: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	want := "-workspace " + ws
+	if !strings.Contains(out, want) {
+		t.Errorf("systemd unit missing %q:\n%s", want, out)
+	}
+
+	// Without -workspace, unit output should not include -workspace.
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"serve", "-systemd"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("serve -systemd failed with exit %d: %s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "-workspace") {
+		t.Errorf("systemd unit unexpectedly contained -workspace:\n%s", stdout.String())
+	}
+}
+
+func TestServeInvalidWorkspaceFails(t *testing.T) {
+	t.Run("nonexistent directory", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"serve", "-workspace", filepath.Join(t.TempDir(), "missing")}, &stdout, &stderr)
+		if code != 1 {
+			t.Fatalf("expected exit 1 for missing workspace, got %d (stderr: %s)", code, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "-workspace") {
+			t.Errorf("expected -workspace error in stderr, got %q", stderr.String())
+		}
+	})
+
+	t.Run("regular file instead of directory", func(t *testing.T) {
+		tmp := t.TempDir()
+		f := writeSampleGno(t, tmp)
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"serve", "-workspace", f}, &stdout, &stderr)
+		if code != 1 {
+			t.Fatalf("expected exit 1 for file workspace, got %d (stderr: %s)", code, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "not a directory") {
+			t.Errorf("expected 'not a directory' in stderr, got %q", stderr.String())
+		}
+	})
 }

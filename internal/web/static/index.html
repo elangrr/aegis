@@ -1020,6 +1020,210 @@
     display: block;
     filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
   }
+
+  /* Auto-Fix, History & Diff Toolbar */
+  .fix-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+
+  .fix-toolbar button {
+    font-size: 12px;
+    padding: 4px 9px;
+  }
+
+  .fix-toolbar .toolbar-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    margin: 0 2px;
+  }
+
+  button.toggle-active {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  button.fix-btn {
+    background: rgba(63, 185, 80, 0.14);
+    border: 1px solid rgba(63, 185, 80, 0.45);
+    color: #7ee787;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 4px;
+    margin-left: auto;
+  }
+
+  button.fix-btn:hover:not(:disabled) {
+    background: rgba(63, 185, 80, 0.28);
+    border-color: var(--green);
+    color: #fff;
+  }
+
+  .finding-head .fix-btn {
+    margin-left: 4px;
+  }
+
+  .status-banner {
+    margin: 10px 14px 0;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: rgba(63, 185, 80, 0.12);
+    border: 1px solid rgba(63, 185, 80, 0.42);
+    color: #7ee787;
+    font-size: 12.5px;
+    font-family: var(--mono);
+  }
+
+  /* Unified Diff Viewer */
+  .diff-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    font-size: 11.5px;
+    font-family: var(--mono);
+    color: var(--text-muted);
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  .diff-stat-add { color: var(--green); font-weight: 600; }
+  .diff-stat-rem { color: var(--critical); font-weight: 600; }
+
+  .diff-line {
+    display: flex;
+    padding: 1px 10px;
+    white-space: pre;
+    border-left: 3px solid transparent;
+  }
+
+  .diff-line.diff-added {
+    background: rgba(63, 185, 80, 0.16);
+    border-left-color: var(--green);
+    color: #c8f7d0;
+  }
+
+  .diff-line.diff-removed {
+    background: rgba(255, 92, 92, 0.16);
+    border-left-color: var(--critical);
+    color: #ffd0d0;
+  }
+
+  .diff-line.diff-context {
+    color: var(--text-muted);
+  }
+
+  .diff-sign {
+    width: 18px;
+    flex-shrink: 0;
+    user-select: none;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .diff-added .diff-sign { color: var(--green); }
+  .diff-removed .diff-sign { color: var(--critical); }
+
+  /* VPS Folder Browser */
+  .vps-path-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  .vps-path-text {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--accent);
+  }
+
+  .vps-list {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    max-height: 320px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .vps-entry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid rgba(42, 52, 68, 0.55);
+    font-family: var(--mono);
+    font-size: 12.5px;
+    background: transparent;
+    border-left: none;
+    border-right: none;
+    border-top: none;
+    border-radius: 0;
+    width: 100%;
+    text-align: left;
+    color: var(--text);
+  }
+
+  .vps-entry:last-child {
+    border-bottom: none;
+  }
+
+  .vps-entry-dir {
+    cursor: pointer;
+  }
+
+  .vps-entry-dir:hover {
+    background: var(--surface-2);
+  }
+
+  .vps-entry-file {
+    color: var(--text-muted);
+    cursor: default;
+  }
+
+  .vps-badge {
+    background: var(--green-bg);
+    color: var(--green);
+    border: 1px solid rgba(63, 185, 80, 0.35);
+    border-radius: 999px;
+    padding: 1px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+  }
 </style>
 </head>
 <body>
@@ -1136,19 +1340,35 @@
             <input type="file" id="uploadFolderInput" webkitdirectory multiple hidden>
             <button type="button" id="uploadFilesBtn">Upload .gno</button>
             <button type="button" id="uploadFolderBtn">Upload Folder</button>
+            <button type="button" id="browseVpsBtn">Browse VPS Folder</button>
             <button type="button" id="toggleSourceAnnotBtn" class="subtle">Annotated View</button>
             <button type="button" id="loadExampleBtn">Load Vulnerable Example</button>
             <button type="button" class="primary" id="scanSourceBtn">Scan Source</button>
           </div>
         </div>
+        <div id="vpsHintBox" class="notice-box warn hidden"></div>
+        <div class="fix-toolbar" id="sourceFixToolbar">
+          <button type="button" class="accent-btn" id="fixAllBtn">Fix All</button>
+          <span class="toolbar-sep"></span>
+          <button type="button" id="undoBtn" disabled>Undo</button>
+          <button type="button" id="redoBtn" disabled>Redo</button>
+          <button type="button" id="compareDiffBtn">Compare Diff</button>
+          <span class="toolbar-sep"></span>
+          <button type="button" id="copyCodeBtn">Copy Code</button>
+          <button type="button" id="downloadGnoBtn">Download .gno</button>
+        </div>
         <textarea id="sourceInput" class="code-editor" spellcheck="false" placeholder="Paste .gno code here, or click Upload .gno / Upload Folder to scan a local realm... (Ctrl/Cmd + Enter to scan)"></textarea>
         <div id="sourceAnnotWrap" class="source-viewer-section hidden">
           <div class="viewer-header">
-            <span class="viewer-title">Inline Annotated Source</span>
-            <button type="button" class="subtle" id="backToEditorBtn">Edit Code</button>
+            <span class="viewer-title" id="sourceViewerTitle">Inline Annotated Source</span>
+            <div class="row">
+              <button type="button" class="accent-btn" id="annotFixAllBtn" style="font-size:12px; padding:4px 10px;">Fix All</button>
+              <button type="button" class="subtle" id="backToEditorBtn">Edit Code</button>
+            </div>
           </div>
           <div class="file-tabs" id="sourceFileTabs"></div>
           <div class="code-viewer" id="sourceCodeViewer"></div>
+          <div class="code-viewer hidden" id="sourceDiffViewer"></div>
         </div>
       </div>
 
@@ -1246,6 +1466,7 @@
       </div>
 
       <div id="errorBanner" class="error-banner hidden"></div>
+      <div id="statusBanner" class="status-banner hidden"></div>
 
       <div class="findings-list" id="findingsList">
         <div class="empty-state">
@@ -1310,6 +1531,27 @@
     <div class="drawer-body" id="rulesBody"></div>
   </aside>
 
+  <!-- VPS Folder Browser Modal -->
+  <div id="vpsBackdrop" class="modal-backdrop hidden"></div>
+  <section id="vpsModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Browse VPS Folder">
+    <div class="modal-head">
+      <h2>Browse VPS Folder (Read-Only)</h2>
+      <button type="button" class="subtle" id="closeVpsBtn">Close</button>
+    </div>
+    <div class="modal-body">
+      <div class="vps-path-bar">
+        <button type="button" class="subtle" id="vpsParentBtn" disabled>..</button>
+        <span class="vps-path-text" id="vpsCurrentPath">/</span>
+      </div>
+      <div id="vpsModalError" class="notice-box err hidden"></div>
+      <div class="vps-list" id="vpsEntriesList"></div>
+    </div>
+    <div class="modal-foot">
+      <span class="hash-short" id="vpsFolderSummary">Select a folder to scan</span>
+      <button type="button" class="primary" id="vpsScanFolderBtn">Scan This Folder</button>
+    </div>
+  </section>
+
 <script>
 (() => {
   const VULNERABLE_EXAMPLE = `package vault
@@ -1363,6 +1605,7 @@ func Render(path string) string {
 `;
 
   const SEV_RANK = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
+  const AUTO_FIXABLE_RULES = new Set(["AEG001", "AEG003", "AEG005", "AEG006", "AEG007", "AEG008", "AEG009"]);
 
   const state = {
     activeTab: "explorer",
@@ -1383,9 +1626,27 @@ func Render(path string) string {
     activeFilter: "all",
     selectedIndex: -1,
     sourceAnnotMode: false,
+    diffMode: false,
+    undoStack: [],
+    redoStack: [],
+    baseOriginals: {},
+    lastDiffByFile: {},
+    statusTimer: null,
+    workspace: {
+      loaded: false,
+      enabled: false,
+      root: "",
+      current: "",
+      parent: "",
+      entries: [],
+    },
   };
 
   const $ = (id) => document.getElementById(id);
+
+  function isAutoFixable(ruleId) {
+    return AUTO_FIXABLE_RULES.has(String(ruleId || "").toUpperCase());
+  }
 
   function esc(str) {
     return String(str ?? "")
@@ -1415,6 +1676,26 @@ func Render(path string) string {
     }
     el.textContent = msg;
     el.classList.remove("hidden");
+  }
+
+  function showStatus(msg) {
+    const el = $("statusBanner");
+    if (state.statusTimer) {
+      clearTimeout(state.statusTimer);
+      state.statusTimer = null;
+    }
+    if (!msg) {
+      el.classList.add("hidden");
+      el.textContent = "";
+      return;
+    }
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    state.statusTimer = setTimeout(() => {
+      el.classList.add("hidden");
+      el.textContent = "";
+      state.statusTimer = null;
+    }, 4500);
   }
 
   function getSelectedRPC(presetId, customInputId) {
@@ -1552,12 +1833,16 @@ func Render(path string) string {
 
       for (const f of lineFindings) {
         const sev = esc(String(f.severity || "info").toLowerCase());
+        const fixBtn = isAutoFixable(f.rule_id)
+          ? `<button type="button" class="fix-btn" data-fix-rule="${esc(f.rule_id)}" data-fix-line="${Number(f.line) || ln}" data-fix-file="${esc(filename)}">Fix</button>`
+          : "";
         parts.push(
           `<div class="inline-callout" data-sev="${sev}">` +
             `<div class="inline-callout-head">` +
               `<span class="sev-pill ${sev}">${sev}</span>` +
               `<span class="rule-id">${esc(f.rule_id)}</span>` +
               `<span style="color: var(--text-muted);">${esc(f.title)}</span>` +
+              fixBtn +
             `</div>` +
             `<div>${esc(f.message)}</div>` +
             (f.suggestion ? `<div class="inline-callout-fix"><strong>Fix:</strong> ${esc(f.suggestion)}</div>` : "") +
@@ -1567,6 +1852,17 @@ func Render(path string) string {
     }
 
     viewerEl.innerHTML = parts.join("");
+
+    viewerEl.querySelectorAll(".fix-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        applyAutoFix({
+          ruleId: btn.dataset.fixRule || "",
+          line: Number(btn.dataset.fixLine) || 0,
+          filename: btn.dataset.fixFile || filename,
+        });
+      });
+    });
 
     if (focusLine > 0) {
       const target = viewerEl.querySelector(`.code-line[data-line="${focusLine}"]`);
@@ -1632,6 +1928,9 @@ func Render(path string) string {
     list.innerHTML = filtered.map((f, idx) => {
       const sev = esc(String(f.severity || "info").toLowerCase());
       const loc = `${f.file || "realm.gno"}:${f.line || 1}`;
+      const fixBtn = isAutoFixable(f.rule_id)
+        ? `<button type="button" class="fix-btn" data-fix-rule="${esc(f.rule_id)}" data-fix-line="${Number(f.line) || 0}" data-fix-file="${esc(f.file || "")}">Fix</button>`
+        : "";
       return `
         <article class="finding-card${idx === state.selectedIndex ? " selected" : ""}" data-sev="${sev}" data-idx="${idx}">
           <div class="finding-head">
@@ -1639,6 +1938,7 @@ func Render(path string) string {
             <span class="rule-id">${esc(f.rule_id)}</span>
             <span style="color: var(--text-muted); font-size: 12px;">${esc(f.title)}</span>
             <span class="loc">${esc(loc)}</span>
+            ${fixBtn}
           </div>
           <p class="finding-msg">${esc(f.message)}</p>
           ${f.snippet ? `<div class="snippet">${esc(f.snippet)}</div>` : ""}
@@ -1646,6 +1946,17 @@ func Render(path string) string {
         </article>
       `;
     }).join("");
+
+    list.querySelectorAll(".fix-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        applyAutoFix({
+          ruleId: btn.dataset.fixRule || "",
+          line: Number(btn.dataset.fixLine) || 0,
+          filename: btn.dataset.fixFile || "",
+        });
+      });
+    });
 
     list.querySelectorAll(".finding-card").forEach((card) => {
       card.addEventListener("click", () => {
@@ -1682,9 +1993,20 @@ func Render(path string) string {
     }
     if (state.activeTab === "source") {
       if (state.sourceAnnotMode) {
-        const fname = $("filenameInput").value.trim() || "realm.gno";
-        renderAnnotatedCode($("sourceCodeViewer"), fname, $("sourceInput").value, line);
+        if (state.diffMode) toggleCompareDiff(false);
+        const key = findMatchingFileKey(state.activeFiles, finding.file) || $("filenameInput").value.trim() || "realm.gno";
+        if (state.activeFiles[key] !== undefined) {
+          renderSourceUploadedTabs(key, line);
+        } else {
+          renderAnnotatedCode($("sourceCodeViewer"), key, $("sourceInput").value, line);
+        }
         return;
+      }
+      const key = findMatchingFileKey(state.activeFiles, finding.file);
+      if (key && state.activeFiles[key] !== undefined && Object.keys(state.activeFiles).length > 1) {
+        state.activeFile = key;
+        $("filenameInput").value = key;
+        $("sourceInput").value = state.activeFiles[key];
       }
       const ta = $("sourceInput");
       const lines = ta.value.split("\n");
@@ -1874,12 +2196,31 @@ func Render(path string) string {
   // ---- Paste .gno Code ----
   function setSourceAnnotMode(enabled) {
     state.sourceAnnotMode = enabled;
+    if (!enabled && state.diffMode) {
+      state.diffMode = false;
+      $("sourceDiffViewer").classList.add("hidden");
+      $("sourceCodeViewer").classList.remove("hidden");
+      $("sourceViewerTitle").textContent = "Inline Annotated Source";
+      updateHistoryButtons();
+    }
     $("sourceInput").classList.toggle("hidden", enabled);
     $("sourceAnnotWrap").classList.toggle("hidden", !enabled);
     $("toggleSourceAnnotBtn").textContent = enabled ? "Edit Code" : "Annotated View";
     if (enabled) {
-      const fname = $("filenameInput").value.trim() || "realm.gno";
-      renderAnnotatedCode($("sourceCodeViewer"), fname, $("sourceInput").value, 0);
+      const names = Object.keys(state.activeFiles || {}).sort();
+      if (names.length > 1) {
+        renderSourceUploadedTabs(state.activeFile || names[0], 0);
+      } else {
+        const fname = $("filenameInput").value.trim() || "realm.gno";
+        const content = $("sourceInput").value;
+        state.activeFile = fname;
+        state.activeFiles[fname] = content;
+        if (state.diffMode) {
+          renderActiveDiff();
+        } else {
+          renderAnnotatedCode($("sourceCodeViewer"), fname, content, 0);
+        }
+      }
     }
   }
 
@@ -1915,8 +2256,13 @@ func Render(path string) string {
         adenaPayload: data.adena_payload,
         files: { [filename]: source },
       });
+      state.activeFile = filename;
       if (state.sourceAnnotMode) {
-        renderAnnotatedCode($("sourceCodeViewer"), filename, source, 0);
+        if (state.diffMode) {
+          renderActiveDiff();
+        } else {
+          renderAnnotatedCode($("sourceCodeViewer"), filename, source, 0);
+        }
       }
     } catch (err) {
       showError(err.message || String(err));
@@ -1933,6 +2279,8 @@ func Render(path string) string {
       showError("No .gno files selected.");
       return;
     }
+
+    resetFixHistory();
 
     const filesMap = {};
     let targetName = "local-realm";
@@ -1996,19 +2344,673 @@ func Render(path string) string {
     if (names.length <= 1) {
       tabsEl.innerHTML = "";
       if (names.length === 1) {
-        renderAnnotatedCode($("sourceCodeViewer"), names[0], state.activeFiles[names[0]], highlightLine || 0);
+        state.activeFile = names[0];
+        $("filenameInput").value = names[0];
+        $("sourceInput").value = state.activeFiles[names[0]];
+        if (state.diffMode) {
+          renderActiveDiff();
+        } else {
+          renderAnnotatedCode($("sourceCodeViewer"), names[0], state.activeFiles[names[0]], highlightLine || 0);
+        }
       }
       return;
     }
     const chosen = activeName && state.activeFiles[activeName] !== undefined ? activeName : names[0];
+    state.activeFile = chosen;
+    $("filenameInput").value = chosen;
+    $("sourceInput").value = state.activeFiles[chosen];
+
     tabsEl.innerHTML = names.map((name) => {
+      const cnt = countFindingsForFile(name);
+      const badge = cnt > 0 ? ` <span class="badge-count">${cnt}</span>` : "";
       const cls = name === chosen ? "file-tab active" : "file-tab";
-      return `<button type="button" class="${cls}" data-src-file="${esc(name)}">${esc(name)}</button>`;
+      return `<button type="button" class="${cls}" data-src-file="${esc(name)}">${esc(name)}${badge}</button>`;
     }).join("");
     tabsEl.querySelectorAll(".file-tab").forEach((b) => {
       b.addEventListener("click", () => renderSourceUploadedTabs(b.dataset.srcFile, 0));
     });
-    renderAnnotatedCode($("sourceCodeViewer"), chosen, state.activeFiles[chosen], highlightLine || 0);
+    if (state.diffMode) {
+      renderActiveDiff();
+    } else {
+      renderAnnotatedCode($("sourceCodeViewer"), chosen, state.activeFiles[chosen], highlightLine || 0);
+    }
+  }
+
+  // ---- Auto-Fix, Undo/Redo, Compare Diff & Download ----
+  function updateHistoryButtons() {
+    $("undoBtn").disabled = state.undoStack.length === 0;
+    $("redoBtn").disabled = state.redoStack.length === 0;
+    $("compareDiffBtn").classList.toggle("toggle-active", state.diffMode);
+  }
+
+  function resetFixHistory() {
+    state.undoStack = [];
+    state.redoStack = [];
+    state.baseOriginals = {};
+    state.lastDiffByFile = {};
+    if (state.diffMode) {
+      state.diffMode = false;
+      $("sourceDiffViewer").classList.add("hidden");
+      $("sourceCodeViewer").classList.remove("hidden");
+      $("sourceViewerTitle").textContent = "Inline Annotated Source";
+    }
+    updateHistoryButtons();
+  }
+
+  function getActiveFileAndSource(overrideFilename = "") {
+    if (overrideFilename) {
+      const key = findMatchingFileKey(state.activeFiles, overrideFilename);
+      if (key && state.activeFiles[key] !== undefined) {
+        return { filename: key, source: state.activeFiles[key] };
+      }
+    }
+    if (state.activeTab === "source") {
+      const names = Object.keys(state.activeFiles || {});
+      if (names.length > 1 && state.activeFile && state.activeFiles[state.activeFile] !== undefined) {
+        return { filename: state.activeFile, source: state.activeFiles[state.activeFile] };
+      }
+      const fname = $("filenameInput").value.trim() || state.activeFile || "realm.gno";
+      return { filename: fname, source: $("sourceInput").value };
+    }
+    const key = (state.activeFile && state.activeFiles[state.activeFile] !== undefined)
+      ? state.activeFile
+      : Object.keys(state.activeFiles || {}).sort()[0];
+    if (key) {
+      return { filename: key, source: state.activeFiles[key] };
+    }
+    return {
+      filename: $("filenameInput").value.trim() || "realm.gno",
+      source: $("sourceInput").value,
+    };
+  }
+
+  function computeLineDiff(originalText, currentText) {
+    const a = String(originalText ?? "").split("\n");
+    const b = String(currentText ?? "").split("\n");
+    const m = a.length;
+    const n = b.length;
+
+    // Guard against huge files for O(m*n) LCS; fall back to simple prefix/suffix trim
+    let start = 0;
+    while (start < m && start < n && a[start] === b[start]) start++;
+    let endA = m - 1;
+    let endB = n - 1;
+    while (endA >= start && endB >= start && a[endA] === b[endB]) {
+      endA--;
+      endB--;
+    }
+
+    const out = [];
+    for (let i = 0; i < start; i++) {
+      out.push({ kind: "context", line: i + 1, text: a[i] });
+    }
+
+    const subA = a.slice(start, endA + 1);
+    const subB = b.slice(start, endB + 1);
+    const sm = subA.length;
+    const sn = subB.length;
+
+    if (sm * sn <= 250000) {
+      const dp = Array.from({ length: sm + 1 }, () => new Uint32Array(sn + 1));
+      for (let i = sm - 1; i >= 0; i--) {
+        for (let j = sn - 1; j >= 0; j--) {
+          if (subA[i] === subB[j]) {
+            dp[i][j] = dp[i + 1][j + 1] + 1;
+          } else {
+            dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
+          }
+        }
+      }
+      let i = 0;
+      let j = 0;
+      while (i < sm && j < sn) {
+        if (subA[i] === subB[j]) {
+          out.push({ kind: "context", line: start + j + 1, text: subB[j] });
+          i++;
+          j++;
+        } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+          out.push({ kind: "removed", line: start + i + 1, text: subA[i] });
+          i++;
+        } else {
+          out.push({ kind: "added", line: start + j + 1, text: subB[j] });
+          j++;
+        }
+      }
+      while (i < sm) {
+        out.push({ kind: "removed", line: start + i + 1, text: subA[i] });
+        i++;
+      }
+      while (j < sn) {
+        out.push({ kind: "added", line: start + j + 1, text: subB[j] });
+        j++;
+      }
+    } else {
+      for (let i = 0; i < sm; i++) out.push({ kind: "removed", line: start + i + 1, text: subA[i] });
+      for (let j = 0; j < sn; j++) out.push({ kind: "added", line: start + j + 1, text: subB[j] });
+    }
+
+    for (let i = endB + 1; i < n; i++) {
+      out.push({ kind: "context", line: i + 1, text: b[i] });
+    }
+    return out;
+  }
+
+  function renderDiffView(viewerEl, filename, originalText, currentText, serverDiff = null) {
+    if (originalText === undefined || originalText === null || originalText === currentText) {
+      viewerEl.innerHTML = `<div class="empty-state"><strong>No changes to compare</strong>Apply an auto-fix to see a unified diff comparing the original source against the fixed code.</div>`;
+      return;
+    }
+
+    const lines = (Array.isArray(serverDiff) && serverDiff.length > 0)
+      ? serverDiff
+      : computeLineDiff(originalText, currentText);
+
+    let added = 0;
+    let removed = 0;
+    for (const row of lines) {
+      if (row.kind === "added") added++;
+      else if (row.kind === "removed") removed++;
+    }
+
+    const header =
+      `<div class="diff-summary">` +
+        `<span>${esc(filename)} (original vs current)</span>` +
+        `<span><span class="diff-stat-add">+${added}</span> / <span class="diff-stat-rem">-${removed}</span></span>` +
+      `</div>`;
+
+    const body = lines.map((row) => {
+      const kind = row.kind === "added" ? "added" : row.kind === "removed" ? "removed" : "context";
+      const sign = kind === "added" ? "+" : kind === "removed" ? "-" : " ";
+      const ln = row.line ? String(row.line) : "";
+      return (
+        `<div class="diff-line diff-${kind}">` +
+          `<span class="code-ln">${esc(ln)}</span>` +
+          `<span class="diff-sign">${sign}</span>` +
+          `<span>${esc(row.text)}</span>` +
+        `</div>`
+      );
+    }).join("");
+
+    viewerEl.innerHTML = header + body;
+  }
+
+  function renderActiveDiff() {
+    const { filename, source } = getActiveFileAndSource();
+    const baseOrig = state.baseOriginals[filename];
+    // Use server diff only when there was a single fix directly from baseOrig and it matches
+    const serverDiff = (state.undoStack.length === 1 && state.undoStack[0].filename === filename)
+      ? state.lastDiffByFile[filename]
+      : null;
+    renderDiffView($("sourceDiffViewer"), filename, baseOrig, source, serverDiff);
+  }
+
+  function toggleCompareDiff(forceState) {
+    const next = typeof forceState === "boolean" ? forceState : !state.diffMode;
+    state.diffMode = next;
+
+    if (next) {
+      if (state.activeTab !== "source") {
+        const { filename, source } = getActiveFileAndSource();
+        $("filenameInput").value = filename;
+        $("sourceInput").value = source;
+        switchTab("source");
+      }
+      if (!state.sourceAnnotMode) {
+        state.sourceAnnotMode = true;
+        $("sourceInput").classList.add("hidden");
+        $("sourceAnnotWrap").classList.remove("hidden");
+        $("toggleSourceAnnotBtn").textContent = "Edit Code";
+      }
+      $("sourceCodeViewer").classList.add("hidden");
+      $("sourceDiffViewer").classList.remove("hidden");
+      $("sourceViewerTitle").textContent = "Unified Diff (Original vs Current)";
+      renderActiveDiff();
+    } else {
+      $("sourceDiffViewer").classList.add("hidden");
+      $("sourceCodeViewer").classList.remove("hidden");
+      $("sourceViewerTitle").textContent = "Inline Annotated Source";
+      if (state.sourceAnnotMode) {
+        const names = Object.keys(state.activeFiles || {}).sort();
+        if (names.length > 1) {
+          renderSourceUploadedTabs(state.activeFile || names[0], 0);
+        } else {
+          const fname = $("filenameInput").value.trim() || state.activeFile || "realm.gno";
+          renderAnnotatedCode($("sourceCodeViewer"), fname, $("sourceInput").value, 0);
+        }
+      }
+    }
+    updateHistoryButtons();
+  }
+
+  function refreshActiveTabViewer(filename) {
+    if (state.activeTab === "source") {
+      if (state.sourceAnnotMode) {
+        if (state.diffMode) {
+          renderActiveDiff();
+        } else {
+          renderSourceUploadedTabs(filename, 0);
+        }
+      }
+      return;
+    }
+    if (state.activeTab === "explorer") {
+      renderFileViewer($("explorerFileTabs"), $("explorerCodeViewer"), state.activeFiles, filename, 0);
+      return;
+    }
+    if (state.activeTab === "realm") {
+      renderFileViewer($("fileTabs"), $("codeViewer"), state.activeFiles, filename, 0);
+    }
+  }
+
+  async function applyAutoFix({ ruleId = "", line = 0, filename = "" } = {}) {
+    showError("");
+    const target = getActiveFileAndSource(filename);
+    if (!target.source || !target.source.trim()) {
+      showError("No .gno source code loaded to fix.");
+      return;
+    }
+
+    const fixAllBtn = $("fixAllBtn");
+    const annotFixAllBtn = $("annotFixAllBtn");
+    if (fixAllBtn) fixAllBtn.disabled = true;
+    if (annotFixAllBtn) annotFixAllBtn.disabled = true;
+
+    try {
+      const resp = await fetch("/api/fix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: target.filename,
+          source: target.source,
+          rule_id: ruleId || "",
+          line: Number(line) || 0,
+          min_severity: $("minSeverity").value,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+
+      if (!data.changed) {
+        showStatus("No auto-fixable changes applied.");
+        return;
+      }
+
+      const fname = target.filename;
+      if (state.baseOriginals[fname] === undefined) {
+        state.baseOriginals[fname] = data.original !== undefined ? data.original : target.source;
+      }
+
+      state.undoStack.push({
+        filename: fname,
+        source: target.source,
+        baseOriginal: state.baseOriginals[fname],
+        diff: state.lastDiffByFile[fname] || null,
+      });
+      state.redoStack = [];
+      state.lastDiffByFile[fname] = Array.isArray(data.diff) ? data.diff : null;
+
+      state.activeFiles[fname] = data.fixed;
+      state.activeFile = fname;
+      if (state.activeTab === "source" || Object.keys(state.activeFiles).length <= 1) {
+        $("filenameInput").value = fname;
+        $("sourceInput").value = data.fixed;
+      }
+
+      const fileCount = Object.keys(state.activeFiles).length;
+      if (fileCount <= 1) {
+        applyAuditState({
+          payload: data,
+          result: data.result || state.lastResult,
+          score: data.score,
+          sourceHash: data.source_hash,
+          attestation: data.attestation,
+          gnokeyCmd: data.gnokey_cmd,
+          adenaPayload: data.adena_payload,
+          files: { [fname]: data.fixed },
+        });
+      } else {
+        const prevFindings = (state.lastResult && state.lastResult.findings) || [];
+        const keptFindings = prevFindings.filter(
+          (f) => f.file !== fname && !(f.file && f.file.endsWith("/" + fname))
+        );
+        const newFileFindings = (data.result && data.result.findings) || [];
+        const mergedFindings = keptFindings.concat(newFileFindings);
+        const mergedResult = {
+          ...(state.lastResult || {}),
+          findings: mergedFindings,
+        };
+        applyAuditState({
+          payload: data,
+          result: mergedResult,
+          score: computeFallbackScore(mergedFindings),
+          sourceHash: data.source_hash || state.lastSourceHash,
+          attestation: data.attestation || state.lastAttestation,
+          gnokeyCmd: data.gnokey_cmd || state.lastGnokeyCmd,
+          adenaPayload: data.adena_payload || state.lastAdenaPayload,
+          files: state.activeFiles,
+        });
+      }
+
+      refreshActiveTabViewer(fname);
+      updateHistoryButtons();
+
+      const appliedCount = Array.isArray(data.applied) && data.applied.length > 0 ? data.applied.length : 1;
+      showStatus(`Applied ${appliedCount} fix${appliedCount === 1 ? "" : "es"}`);
+    } catch (err) {
+      showError(err.message || String(err));
+    } finally {
+      if (fixAllBtn) fixAllBtn.disabled = false;
+      if (annotFixAllBtn) annotFixAllBtn.disabled = false;
+    }
+  }
+
+  async function rescanAfterHistory(filename, source) {
+    try {
+      const names = Object.keys(state.activeFiles || {});
+      if (names.length > 1) {
+        const resp = await fetch("/api/scan/files", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            target: (state.lastResult && state.lastResult.target) || "local-realm",
+            files: state.activeFiles,
+            min_severity: $("minSeverity").value,
+          }),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+          applyAuditState({
+            payload: data,
+            result: data.result,
+            score: data.score,
+            sourceHash: data.source_hash,
+            attestation: data.attestation,
+            gnokeyCmd: data.gnokey_cmd,
+            adenaPayload: data.adena_payload,
+            files: data.files || state.activeFiles,
+          });
+        }
+      } else {
+        const resp = await fetch("/api/scan/source", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            filename,
+            source,
+            min_severity: $("minSeverity").value,
+          }),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+          applyAuditState({
+            payload: data,
+            result: data,
+            score: data.score,
+            sourceHash: data.source_hash,
+            attestation: data.attestation,
+            gnokeyCmd: data.gnokey_cmd,
+            adenaPayload: data.adena_payload,
+            files: { [filename]: source },
+          });
+        }
+      }
+      refreshActiveTabViewer(filename);
+    } catch (err) {
+      showError(err.message || String(err));
+    }
+  }
+
+  async function performUndo() {
+    if (state.undoStack.length === 0) return;
+    const snap = state.undoStack.pop();
+    const currentSource = state.activeFiles[snap.filename] !== undefined
+      ? state.activeFiles[snap.filename]
+      : $("sourceInput").value;
+
+    state.redoStack.push({
+      filename: snap.filename,
+      source: currentSource,
+      baseOriginal: snap.baseOriginal,
+      diff: state.lastDiffByFile[snap.filename] || null,
+    });
+
+    state.activeFiles[snap.filename] = snap.source;
+    state.activeFile = snap.filename;
+    state.lastDiffByFile[snap.filename] = snap.diff || null;
+    if (state.activeTab === "source" || Object.keys(state.activeFiles).length <= 1) {
+      $("filenameInput").value = snap.filename;
+      $("sourceInput").value = snap.source;
+    }
+
+    updateHistoryButtons();
+    refreshActiveTabViewer(snap.filename);
+    showStatus("Undid last fix");
+    await rescanAfterHistory(snap.filename, snap.source);
+  }
+
+  async function performRedo() {
+    if (state.redoStack.length === 0) return;
+    const snap = state.redoStack.pop();
+    const currentSource = state.activeFiles[snap.filename] !== undefined
+      ? state.activeFiles[snap.filename]
+      : $("sourceInput").value;
+
+    state.undoStack.push({
+      filename: snap.filename,
+      source: currentSource,
+      baseOriginal: snap.baseOriginal,
+      diff: state.lastDiffByFile[snap.filename] || null,
+    });
+
+    state.activeFiles[snap.filename] = snap.source;
+    state.activeFile = snap.filename;
+    state.lastDiffByFile[snap.filename] = snap.diff || null;
+    if (state.activeTab === "source" || Object.keys(state.activeFiles).length <= 1) {
+      $("filenameInput").value = snap.filename;
+      $("sourceInput").value = snap.source;
+    }
+
+    updateHistoryButtons();
+    refreshActiveTabViewer(snap.filename);
+    showStatus("Redid fix");
+    await rescanAfterHistory(snap.filename, snap.source);
+  }
+
+  async function copyActiveCode() {
+    const { source } = getActiveFileAndSource();
+    if (!source) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(source);
+      } else {
+        const tmp = document.createElement("textarea");
+        tmp.value = source;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand("copy");
+        tmp.remove();
+      }
+      const btn = $("copyCodeBtn");
+      const orig = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => { btn.textContent = orig; }, 1600);
+    } catch (err) {
+      showError("Could not copy code: " + (err.message || err));
+    }
+  }
+
+  function downloadActiveGno() {
+    const { filename, source } = getActiveFileAndSource();
+    if (!source) {
+      showError("No source code to download.");
+      return;
+    }
+    let dlName = (filename || "realm.gno").split("/").pop() || "realm.gno";
+    if (!dlName.endsWith(".gno")) dlName += ".gno";
+    const blob = new Blob([source], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = dlName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  // ---- VPS Folder Browser ----
+  function showVpsModalError(msg) {
+    const el = $("vpsModalError");
+    if (!msg) {
+      el.classList.add("hidden");
+      el.textContent = "";
+      return;
+    }
+    el.textContent = msg;
+    el.classList.remove("hidden");
+  }
+
+  async function fetchWorkspaceList(relPath = "") {
+    try {
+      const qs = relPath ? `?path=${encodeURIComponent(relPath)}` : "";
+      const resp = await fetch("/api/workspace/list" + qs);
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.error || `HTTP ${resp.status}`);
+      }
+      const data = await resp.json();
+      state.workspace = {
+        loaded: true,
+        enabled: Boolean(data.enabled),
+        root: data.root || "",
+        current: data.current || "",
+        parent: data.parent !== undefined ? data.parent : "",
+        entries: Array.isArray(data.entries) ? data.entries : [],
+      };
+      showVpsModalError("");
+      return state.workspace;
+    } catch (err) {
+      state.workspace.loaded = true;
+      showVpsModalError(err.message || String(err));
+      return state.workspace;
+    }
+  }
+
+  function renderVpsEntries() {
+    const ws = state.workspace;
+    const displayPath = ws.current
+      ? (ws.root ? ws.root.replace(/\/$/, "") + "/" + ws.current : ws.current)
+      : (ws.root || "/");
+    $("vpsCurrentPath").textContent = displayPath;
+    $("vpsParentBtn").disabled = !ws.current;
+
+    const listEl = $("vpsEntriesList");
+    const entries = ws.entries || [];
+    const dirs = entries.filter((e) => e.is_dir);
+    const files = entries.filter((e) => !e.is_dir);
+
+    if (entries.length === 0) {
+      listEl.innerHTML = `<div class="empty-state" style="padding:20px;"><strong>Empty directory</strong>No subfolders or <code>.gno</code> files found here.</div>`;
+    } else {
+      const dirRows = dirs.map((d) => {
+        const badge = d.gno_count > 0
+          ? `<span class="vps-badge">${d.gno_count} .gno</span>`
+          : `<span class="hash-short">folder</span>`;
+        return `<button type="button" class="vps-entry vps-entry-dir" data-vps-dir="${esc(d.path)}"><span>&#128193; ${esc(d.name)}/</span>${badge}</button>`;
+      });
+      const fileRows = files.map((f) => {
+        return `<div class="vps-entry vps-entry-file"><span>${esc(f.name)}</span><span class="hash-short">.gno</span></div>`;
+      });
+      listEl.innerHTML = dirRows.concat(fileRows).join("");
+      listEl.querySelectorAll(".vps-entry-dir").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await fetchWorkspaceList(btn.dataset.vpsDir || "");
+          renderVpsEntries();
+        });
+      });
+    }
+
+    $("vpsFolderSummary").textContent = `${dirs.length} folder(s), ${files.length} .gno file(s) here`;
+  }
+
+  async function openVpsBrowser() {
+    if (!state.workspace.loaded) {
+      await fetchWorkspaceList("");
+    }
+    const hintBox = $("vpsHintBox");
+    if (!state.workspace.enabled) {
+      hintBox.textContent = "Start aegis with -workspace /path/to/dir (e.g. aegis server -tailscale -workspace ~/realms -d) to browse server folders read-only.";
+      hintBox.classList.remove("hidden");
+      return;
+    }
+    hintBox.classList.add("hidden");
+    await fetchWorkspaceList(state.workspace.current || "");
+    renderVpsEntries();
+    $("vpsBackdrop").classList.remove("hidden");
+    $("vpsModal").classList.remove("hidden");
+  }
+
+  function closeVpsBrowser() {
+    $("vpsBackdrop").classList.add("hidden");
+    $("vpsModal").classList.add("hidden");
+  }
+
+  async function scanVpsFolder() {
+    const btn = $("vpsScanFolderBtn");
+    btn.disabled = true;
+    btn.textContent = "Scanning...";
+    showVpsModalError("");
+    showError("");
+
+    try {
+      const resp = await fetch("/api/workspace/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: state.workspace.current || "",
+          min_severity: $("minSeverity").value,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+
+      const filesMap = data.files || {};
+      const names = Object.keys(filesMap).sort();
+      resetFixHistory();
+      closeVpsBrowser();
+      switchTab("source");
+
+      applyAuditState({
+        payload: data,
+        result: data.result,
+        score: data.score,
+        sourceHash: data.source_hash,
+        attestation: data.attestation,
+        gnokeyCmd: data.gnokey_cmd,
+        adenaPayload: data.adena_payload,
+        files: filesMap,
+      });
+
+      if (names.length > 0) {
+        state.activeFile = names[0];
+        $("filenameInput").value = names[0];
+        $("sourceInput").value = filesMap[names[0]];
+        setSourceAnnotMode(true);
+        renderSourceUploadedTabs(names[0], 0);
+        showStatus(`Scanned ${names.length} .gno file${names.length === 1 ? "" : "s"} from VPS folder`);
+      } else {
+        showStatus("No .gno files found in selected VPS folder.");
+      }
+    } catch (err) {
+      showVpsModalError(err.message || String(err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Scan This Folder";
+    }
   }
 
   // ---- Audit Live Realm ----
@@ -2292,6 +3294,7 @@ func Render(path string) string {
   });
 
   $("loadExampleBtn").addEventListener("click", () => {
+    resetFixHistory();
     $("filenameInput").value = "r/demo/vault/vault.gno";
     $("sourceInput").value = VULNERABLE_EXAMPLE;
     setSourceAnnotMode(false);
@@ -2300,6 +3303,23 @@ func Render(path string) string {
 
   $("toggleSourceAnnotBtn").addEventListener("click", () => setSourceAnnotMode(!state.sourceAnnotMode));
   $("backToEditorBtn").addEventListener("click", () => setSourceAnnotMode(false));
+
+  $("fixAllBtn").addEventListener("click", () => applyAutoFix({ ruleId: "", line: 0 }));
+  $("annotFixAllBtn").addEventListener("click", () => applyAutoFix({ ruleId: "", line: 0 }));
+  $("undoBtn").addEventListener("click", performUndo);
+  $("redoBtn").addEventListener("click", performRedo);
+  $("compareDiffBtn").addEventListener("click", () => toggleCompareDiff());
+  $("copyCodeBtn").addEventListener("click", copyActiveCode);
+  $("downloadGnoBtn").addEventListener("click", downloadActiveGno);
+
+  $("browseVpsBtn").addEventListener("click", openVpsBrowser);
+  $("closeVpsBtn").addEventListener("click", closeVpsBrowser);
+  $("vpsBackdrop").addEventListener("click", closeVpsBrowser);
+  $("vpsParentBtn").addEventListener("click", async () => {
+    await fetchWorkspaceList(state.workspace.parent || "");
+    renderVpsEntries();
+  });
+  $("vpsScanFolderBtn").addEventListener("click", scanVpsFolder);
 
   $("scanSourceBtn").addEventListener("click", scanSource);
   $("uploadFilesBtn").addEventListener("click", () => $("uploadFilesInput").click());
@@ -2346,11 +3366,13 @@ func Render(path string) string {
     if (e.key === "Escape") {
       setDrawerOpen(false);
       closeAttestModal();
+      closeVpsBrowser();
     }
   });
 
   loadRules();
   loadExplorer();
+  fetchWorkspaceList("");
 })();
 </script>
 </body>

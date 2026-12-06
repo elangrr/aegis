@@ -7,8 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -17,6 +22,7 @@ import (
 	"github.com/elangrr/aegis/internal/config"
 	"github.com/elangrr/aegis/internal/explorer"
 	"github.com/elangrr/aegis/internal/fetcher"
+	"github.com/elangrr/aegis/internal/fixer"
 )
 
 //go:embed static/index.html
@@ -28,6 +34,7 @@ var logoPNG []byte
 const (
 	maxSourceRequestBytes = 2 << 20 // 2 MiB
 	maxRealmRequestBytes  = 64 << 10
+	maxWorkspaceScanFiles = 64
 	defaultListenAddr     = "127.0.0.1:8080"
 	aegisVersion          = "0.1.0"
 	defaultKeyName        = "mykey"
@@ -36,29 +43,49 @@ const (
 // FetchFunc fetches a Gno.land realm's .gno files from an RPC endpoint.
 type FetchFunc func(ctx context.Context, realmPath, rpcURL string) (*fetcher.FetchResult, error)
 
+// Options configures optional capabilities of the aegis web handler and server.
+type Options struct {
+	WorkspaceDir  string
+	CustomFetcher FetchFunc
+}
+
 type server struct {
 	engine        *analyzer.Engine
 	cfg           config.Config
 	customFetcher FetchFunc
 	explorer      *explorer.Explorer
+	workspaceDir  string
 }
 
 // NewHandler builds the HTTP handler for the local aegis web playground.
 func NewHandler(engine *analyzer.Engine, cfg config.Config) http.Handler {
-	return newHandler(engine, cfg, nil)
+	return NewHandlerWithOptions(engine, cfg, Options{})
 }
 
 // NewHandlerWithFetcher builds the HTTP handler using a custom realm fetcher (useful for testing).
 func NewHandlerWithFetcher(engine *analyzer.Engine, cfg config.Config, customFetcher FetchFunc) http.Handler {
-	return newHandler(engine, cfg, customFetcher)
+	return NewHandlerWithOptions(engine, cfg, Options{CustomFetcher: customFetcher})
 }
 
-func newHandler(engine *analyzer.Engine, cfg config.Config, customFetcher FetchFunc) http.Handler {
+// NewHandlerWithOptions builds the HTTP handler with optional workspace browsing and custom fetcher hooks.
+func NewHandlerWithOptions(engine *analyzer.Engine, cfg config.Config, opts Options) http.Handler {
 	if engine == nil {
 		engine = analyzer.NewEngine(nil)
 	}
+	customFetcher := opts.CustomFetcher
 	if customFetcher == nil {
 		customFetcher = fetcher.FetchRealm
+	}
+
+	var workspaceRoot string
+	if trimmed := strings.TrimSpace(opts.WorkspaceDir); trimmed != "" {
+		if abs, err := filepath.Abs(trimmed); err == nil {
+			if eval, evalErr := filepath.EvalSymlinks(abs); evalErr == nil {
+				workspaceRoot = eval
+			} else {
+				workspaceRoot = abs
+			}
+		}
 	}
 
 	exp := explorer.NewExplorerWithFetcher(engine, cfg, func(ctx context.Context, realmPath, rpcURL string) (*fetcher.FetchResult, error) {
@@ -70,6 +97,7 @@ func newHandler(engine *analyzer.Engine, cfg config.Config, customFetcher FetchF
 		cfg:           cfg,
 		customFetcher: customFetcher,
 		explorer:      exp,
+		workspaceDir:  workspaceRoot,
 	}
 
 	mux := http.NewServeMux()
@@ -80,6 +108,9 @@ func newHandler(engine *analyzer.Engine, cfg config.Config, customFetcher FetchF
 	mux.HandleFunc("/api/scan/source", s.handleScanSource)
 	mux.HandleFunc("/api/scan/files", s.handleScanFiles)
 	mux.HandleFunc("/api/scan/realm", s.handleScanRealm)
+	mux.HandleFunc("/api/fix", s.handleFix)
+	mux.HandleFunc("/api/workspace/list", s.handleWorkspaceList)
+	mux.HandleFunc("/api/workspace/scan", s.handleWorkspaceScan)
 	mux.HandleFunc("/api/explorer", s.handleExplorerList)
 	mux.HandleFunc("/api/explorer/audit", s.handleExplorerAudit)
 	mux.HandleFunc("/api/attest/payload", s.handleAttestPayload)
@@ -88,6 +119,11 @@ func newHandler(engine *analyzer.Engine, cfg config.Config, customFetcher FetchF
 
 // Serve runs the local aegis web server until ctx is cancelled.
 func Serve(ctx context.Context, addr string, engine *analyzer.Engine, cfg config.Config) error {
+	return ServeWithOptions(ctx, addr, engine, cfg, Options{})
+}
+
+// ServeWithOptions runs the local aegis web server with custom options until ctx is cancelled.
+func ServeWithOptions(ctx context.Context, addr string, engine *analyzer.Engine, cfg config.Config, opts Options) error {
 	if strings.TrimSpace(addr) == "" {
 		addr = defaultListenAddr
 	}
@@ -99,7 +135,7 @@ func Serve(ctx context.Context, addr string, engine *analyzer.Engine, cfg config
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           NewHandler(engine, cfg),
+		Handler:           NewHandlerWithOptions(engine, cfg, opts),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -557,6 +593,443 @@ func (s *server) handleAttestPayload(w http.ResponseWriter, r *http.Request) {
 		GnokeyCmd:    gnokeyCmd,
 		AdenaPayload: adenaPayload,
 	})
+}
+
+type fixRequest struct {
+	Filename    string `json:"filename"`
+	Source      string `json:"source"`
+	RuleID      string `json:"rule_id"`
+	Line        int    `json:"line"`
+	MinSeverity string `json:"min_severity"`
+}
+
+type fixResponse struct {
+	Original     string              `json:"original"`
+	Fixed        string              `json:"fixed"`
+	Changed      bool                `json:"changed"`
+	Applied      []fixer.AppliedFix  `json:"applied"`
+	Unfixable    []string            `json:"unfixable,omitempty"`
+	Diff         []fixer.DiffLine    `json:"diff"`
+	Result       *analyzer.Result    `json:"result"`
+	Score        attest.AuditScore   `json:"score"`
+	SourceHash   string              `json:"source_hash"`
+	Attestation  attest.Attestation  `json:"attestation"`
+	GnokeyCmd    string              `json:"gnokey_cmd"`
+	AdenaPayload attest.AdenaPayload `json:"adena_payload"`
+}
+
+func (s *server) handleFix(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	var req fixRequest
+	if err := decodeJSONBody(w, r, maxSourceRequestBytes, &req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request body exceeds 2MB limit")
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	opts, err := s.buildOptions(req.MinSeverity)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	filename := strings.TrimSpace(req.Filename)
+	if filename == "" {
+		filename = "realm.gno"
+	}
+
+	beforeRes := s.engine.AnalyzeSource(filename, []byte(req.Source), opts)
+	fixRes := fixer.Apply(filename, req.Source, beforeRes.Findings, strings.TrimSpace(req.RuleID), req.Line)
+	if fixRes.Applied == nil {
+		fixRes.Applied = []fixer.AppliedFix{}
+	}
+	if fixRes.Diff == nil {
+		fixRes.Diff = []fixer.DiffLine{}
+	}
+
+	fixedBytes := []byte(fixRes.Fixed)
+	afterRes := s.engine.AnalyzeSource(filename, fixedBytes, opts)
+	files := map[string][]byte{filename: fixedBytes}
+
+	att := attest.BuildAttestation(filename, files, afterRes, aegisVersion)
+	rpcURL := s.effectiveRPCURL("")
+	gnokeyCmd := attest.FormatGnokeyCommand(att, attest.DefaultRegistryPath, defaultKeyName, rpcURL)
+	adenaPayload := attest.BuildAdenaPayload(att, attest.DefaultRegistryPath)
+
+	writeJSON(w, http.StatusOK, fixResponse{
+		Original:     fixRes.Original,
+		Fixed:        fixRes.Fixed,
+		Changed:      fixRes.Changed,
+		Applied:      fixRes.Applied,
+		Unfixable:    fixRes.Unfixable,
+		Diff:         fixRes.Diff,
+		Result:       afterRes,
+		Score:        att.Score,
+		SourceHash:   att.SourceHash,
+		Attestation:  att,
+		GnokeyCmd:    gnokeyCmd,
+		AdenaPayload: adenaPayload,
+	})
+}
+
+var (
+	errWorkspaceEscape   = errors.New("path escapes workspace")
+	errWorkspaceNotFound = errors.New("path not found")
+)
+
+type workspaceEntry struct {
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	IsDir    bool   `json:"is_dir"`
+	GnoCount int    `json:"gno_count"`
+}
+
+type workspaceListResponse struct {
+	Enabled bool             `json:"enabled"`
+	Root    string           `json:"root"`
+	Current string           `json:"current"`
+	Parent  string           `json:"parent"`
+	Entries []workspaceEntry `json:"entries"`
+}
+
+func (s *server) handleWorkspaceList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	if s.workspaceDir == "" {
+		writeJSON(w, http.StatusOK, workspaceListResponse{
+			Enabled: false,
+			Root:    "",
+			Current: "",
+			Parent:  "",
+			Entries: []workspaceEntry{},
+		})
+		return
+	}
+
+	resolved, current, err := s.resolveWorkspacePath(r.URL.Query().Get("path"))
+	if err != nil {
+		if errors.Is(err, errWorkspaceNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	info, err := os.Stat(resolved)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("stat path: %v", err))
+		return
+	}
+	if !info.IsDir() {
+		writeError(w, http.StatusBadRequest, "path is not a directory")
+		return
+	}
+
+	dirEntries, err := os.ReadDir(resolved)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("read directory: %v", err))
+		return
+	}
+
+	entries := make([]workspaceEntry, 0, len(dirEntries))
+	for _, de := range dirEntries {
+		name := de.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+
+		entryAbs := filepath.Join(resolved, name)
+		evalAbs, evalErr := filepath.EvalSymlinks(entryAbs)
+		if evalErr != nil || !isWithinRoot(s.workspaceDir, evalAbs) {
+			continue
+		}
+
+		entryInfo, statErr := os.Stat(evalAbs)
+		if statErr != nil {
+			continue
+		}
+
+		entryRel := name
+		if current != "" {
+			entryRel = path.Join(current, name)
+		}
+
+		if entryInfo.IsDir() {
+			if isSkippedWorkspaceDir(name) {
+				continue
+			}
+			entries = append(entries, workspaceEntry{
+				Name:     name,
+				Path:     entryRel,
+				IsDir:    true,
+				GnoCount: countDirectGnoFiles(evalAbs),
+			})
+			continue
+		}
+
+		if strings.HasSuffix(name, ".gno") {
+			entries = append(entries, workspaceEntry{
+				Name:     name,
+				Path:     entryRel,
+				IsDir:    false,
+				GnoCount: 0,
+			})
+		}
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].IsDir != entries[j].IsDir {
+			return entries[i].IsDir
+		}
+		li, lj := strings.ToLower(entries[i].Name), strings.ToLower(entries[j].Name)
+		if li != lj {
+			return li < lj
+		}
+		return entries[i].Name < entries[j].Name
+	})
+
+	parent := ""
+	if current != "" {
+		if p := path.Dir(current); p != "." && p != "/" {
+			parent = p
+		}
+	}
+
+	writeJSON(w, http.StatusOK, workspaceListResponse{
+		Enabled: true,
+		Root:    s.workspaceDir,
+		Current: current,
+		Parent:  parent,
+		Entries: entries,
+	})
+}
+
+type workspaceScanRequest struct {
+	Path        string `json:"path"`
+	MinSeverity string `json:"min_severity"`
+}
+
+func (s *server) handleWorkspaceScan(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	if s.workspaceDir == "" {
+		writeError(w, http.StatusForbidden, "workspace scanning is disabled; start aegis serve with -workspace <dir>")
+		return
+	}
+
+	var req workspaceScanRequest
+	if err := decodeJSONBody(w, r, maxRealmRequestBytes, &req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	opts, err := s.buildOptions(req.MinSeverity)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	resolved, current, err := s.resolveWorkspacePath(req.Path)
+	if err != nil {
+		if errors.Is(err, errWorkspaceNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	info, err := os.Stat(resolved)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("stat path: %v", err))
+		return
+	}
+
+	rawFiles := make(map[string][]byte)
+	outFiles := make(map[string]string)
+
+	if !info.IsDir() {
+		if !strings.HasSuffix(info.Name(), ".gno") {
+			writeError(w, http.StatusBadRequest, "target file must have a .gno extension")
+			return
+		}
+		data, readErr := os.ReadFile(resolved)
+		if readErr != nil {
+			writeError(w, http.StatusInternalServerError, fmt.Sprintf("read file: %v", readErr))
+			return
+		}
+		name := filepath.Base(resolved)
+		rawFiles[name] = data
+		outFiles[name] = string(data)
+	} else {
+		walkErr := filepath.WalkDir(resolved, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				if p != resolved && isSkippedWorkspaceDir(d.Name()) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			base := d.Name()
+			if !strings.HasSuffix(base, ".gno") {
+				return nil
+			}
+			if !opts.IncludeTests && (strings.HasSuffix(base, "_test.gno") || strings.HasSuffix(base, "_filetest.gno")) {
+				return nil
+			}
+			evalAbs, evalErr := filepath.EvalSymlinks(p)
+			if evalErr != nil || !isWithinRoot(s.workspaceDir, evalAbs) {
+				return nil
+			}
+			rel, relErr := filepath.Rel(resolved, p)
+			if relErr != nil {
+				rel = base
+			}
+			relSlash := filepath.ToSlash(rel)
+			if opts.IsExcluded != nil && opts.IsExcluded(relSlash) {
+				return nil
+			}
+			if len(rawFiles) >= maxWorkspaceScanFiles {
+				return fs.SkipAll
+			}
+			data, readErr := os.ReadFile(evalAbs)
+			if readErr != nil {
+				return nil
+			}
+			rawFiles[relSlash] = data
+			outFiles[relSlash] = string(data)
+			return nil
+		})
+		if walkErr != nil {
+			writeError(w, http.StatusInternalServerError, fmt.Sprintf("walk workspace: %v", walkErr))
+			return
+		}
+	}
+
+	if len(rawFiles) == 0 {
+		writeError(w, http.StatusBadRequest, "no .gno files found in target path")
+		return
+	}
+
+	target := current
+	if target == "" {
+		target = filepath.Base(s.workspaceDir)
+	}
+
+	res := s.engine.AnalyzeFiles(target, rawFiles, opts)
+	att := attest.BuildAttestation(target, rawFiles, res, aegisVersion)
+	rpcURL := s.effectiveRPCURL("")
+	writeJSON(w, http.StatusOK, scanRealmResponse{
+		Result:       res,
+		Files:        outFiles,
+		Score:        att.Score,
+		SourceHash:   att.SourceHash,
+		Attestation:  att,
+		GnokeyCmd:    attest.FormatGnokeyCommand(att, attest.DefaultRegistryPath, defaultKeyName, rpcURL),
+		AdenaPayload: attest.BuildAdenaPayload(att, attest.DefaultRegistryPath),
+	})
+}
+
+func (s *server) resolveWorkspacePath(rawRel string) (string, string, error) {
+	if s.workspaceDir == "" {
+		return "", "", errWorkspaceEscape
+	}
+	if strings.ContainsRune(rawRel, 0) {
+		return "", "", errWorkspaceEscape
+	}
+
+	trimmed := strings.TrimSpace(rawRel)
+	if trimmed == "" || trimmed == "." {
+		return s.workspaceDir, "", nil
+	}
+	if filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "\\") {
+		return "", "", errWorkspaceEscape
+	}
+
+	cleaned := filepath.Clean(trimmed)
+	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
+		return "", "", errWorkspaceEscape
+	}
+
+	joined := filepath.Join(s.workspaceDir, cleaned)
+	if !isWithinRoot(s.workspaceDir, joined) {
+		return "", "", errWorkspaceEscape
+	}
+
+	resolved, err := filepath.EvalSymlinks(joined)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", "", errWorkspaceNotFound
+		}
+		return "", "", errWorkspaceEscape
+	}
+
+	if !isWithinRoot(s.workspaceDir, resolved) {
+		return "", "", errWorkspaceEscape
+	}
+
+	rel, err := filepath.Rel(s.workspaceDir, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", "", errWorkspaceEscape
+	}
+	if rel == "." {
+		return resolved, "", nil
+	}
+	return resolved, filepath.ToSlash(rel), nil
+}
+
+func isWithinRoot(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func isSkippedWorkspaceDir(name string) bool {
+	return strings.HasPrefix(name, ".") || name == "node_modules" || name == "target" || name == "vendor"
+}
+
+func countDirectGnoFiles(dir string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, de := range entries {
+		if !de.IsDir() && strings.HasSuffix(de.Name(), ".gno") {
+			count++
+		}
+	}
+	return count
 }
 
 func (s *server) effectiveRPCURL(override string) string {

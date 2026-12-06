@@ -576,19 +576,21 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 	fs.SetOutput(stderr)
 
 	var (
-		addr        string
-		configPath  string
-		tailscale   bool
-		rpcURL      string
-		detach      bool
-		stopDaemon  bool
-		statusCheck bool
-		printUnit   bool
+		addr         string
+		configPath   string
+		tailscale    bool
+		rpcURL       string
+		workspaceDir string
+		detach       bool
+		stopDaemon   bool
+		statusCheck  bool
+		printUnit    bool
 	)
 	fs.StringVar(&addr, "addr", defaultServeAddr, "listen address for the web UI and Onyx Explorer")
 	fs.BoolVar(&tailscale, "tailscale", false, "bind to this host's Tailscale IPv4 address (100.64.0.0/10)")
 	fs.StringVar(&configPath, "config", "", "path to .aegis.toml (auto-loads .aegis.toml in CWD if present)")
 	fs.StringVar(&rpcURL, "rpc", "", "RPC endpoint for Onyx Explorer and live realm audits (overrides config rpc_url)")
+	fs.StringVar(&workspaceDir, "workspace", "", "read-only root directory for VPS folder browsing and scanning (disabled by default)")
 	fs.BoolVar(&detach, "detach", false, "run in the background without tmux (writes PID and log to ~/.aegis/)")
 	fs.BoolVar(&detach, "d", false, "shorthand for -detach")
 	fs.BoolVar(&stopDaemon, "stop", false, "stop a background detached aegis server")
@@ -614,7 +616,27 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 		return statusDetachedServer(stdout, stderr)
 	}
 	if printUnit {
-		return printSystemdUnit(stdout, addr, tailscale, configPath, rpcURL)
+		return printSystemdUnit(stdout, addr, tailscale, configPath, rpcURL, workspaceDir)
+	}
+
+	if trimmed := strings.TrimSpace(workspaceDir); trimmed != "" {
+		absDir, absErr := filepath.Abs(trimmed)
+		if absErr != nil {
+			fmt.Fprintf(stderr, "aegis serve: resolve -workspace %q: %v\n", trimmed, absErr)
+			return 1
+		}
+		info, statErr := os.Stat(absDir)
+		if statErr != nil {
+			fmt.Fprintf(stderr, "aegis serve: invalid -workspace %q: %v\n", absDir, statErr)
+			return 1
+		}
+		if !info.IsDir() {
+			fmt.Fprintf(stderr, "aegis serve: invalid -workspace %q: not a directory\n", absDir)
+			return 1
+		}
+		workspaceDir = absDir
+	} else {
+		workspaceDir = ""
 	}
 
 	bindAddr, err := resolveServeAddr(addr, tailscale, detectTailscaleIP)
@@ -624,7 +646,7 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 	}
 
 	if detach {
-		return launchDetachedServer(stdout, stderr, bindAddr, addr, tailscale, configPath, rpcURL)
+		return launchDetachedServer(stdout, stderr, bindAddr, addr, tailscale, configPath, rpcURL, workspaceDir)
 	}
 
 	cfg, err := loadConfig(configPath)
@@ -649,8 +671,11 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 	} else {
 		fmt.Fprintf(stdout, "aegis web playground listening on http://%s\n", displayAddr)
 	}
+	if workspaceDir != "" {
+		fmt.Fprintf(stdout, "  workspace: %s (read-only)\n", workspaceDir)
+	}
 
-	if err := web.Serve(ctx, bindAddr, eng, cfg); err != nil {
+	if err := web.ServeWithOptions(ctx, bindAddr, eng, cfg, web.Options{WorkspaceDir: workspaceDir}); err != nil {
 		fmt.Fprintf(stderr, "aegis serve: %v\n", err)
 		return 1
 	}
@@ -669,7 +694,7 @@ func aegisStateDir() (string, error) {
 	return dir, nil
 }
 
-func launchDetachedServer(stdout, stderr io.Writer, bindAddr, addr string, tailscale bool, configPath, rpcURL string) int {
+func launchDetachedServer(stdout, stderr io.Writer, bindAddr, addr string, tailscale bool, configPath, rpcURL, workspaceDir string) int {
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Fprintf(stderr, "aegis serve: resolve executable: %v\n", err)
@@ -697,6 +722,9 @@ func launchDetachedServer(stdout, stderr io.Writer, bindAddr, addr string, tails
 	}
 	if strings.TrimSpace(rpcURL) != "" {
 		childArgs = append(childArgs, "-rpc", rpcURL)
+	}
+	if strings.TrimSpace(workspaceDir) != "" {
+		childArgs = append(childArgs, "-workspace", workspaceDir)
 	}
 
 	lf, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
@@ -727,6 +755,9 @@ func launchDetachedServer(stdout, stderr io.Writer, bindAddr, addr string, tails
 	}
 	fmt.Fprintf(stdout, "aegis server started in background (pid %d)\n", pid)
 	fmt.Fprintf(stdout, "  url:  http://%s\n", displayAddr)
+	if strings.TrimSpace(workspaceDir) != "" {
+		fmt.Fprintf(stdout, "  workspace: %s (read-only)\n", workspaceDir)
+	}
 	fmt.Fprintf(stdout, "  log:  %s\n", logFile)
 	fmt.Fprintf(stdout, "  stop: aegis serve -stop\n")
 	return 0
@@ -785,7 +816,7 @@ func statusDetachedServer(stdout, stderr io.Writer) int {
 	return 1
 }
 
-func printSystemdUnit(stdout io.Writer, addr string, tailscale bool, configPath, rpcURL string) int {
+func printSystemdUnit(stdout io.Writer, addr string, tailscale bool, configPath, rpcURL, workspaceDir string) int {
 	exe, err := os.Executable()
 	if err != nil || strings.Contains(exe, "/go-build") {
 		exe = "/usr/local/bin/aegis"
@@ -800,6 +831,12 @@ func printSystemdUnit(stdout io.Writer, addr string, tailscale bool, configPath,
 	}
 	if strings.TrimSpace(rpcURL) != "" {
 		execArgs = append(execArgs, "-rpc", rpcURL)
+	}
+	if trimmed := strings.TrimSpace(workspaceDir); trimmed != "" {
+		if abs, absErr := filepath.Abs(trimmed); absErr == nil {
+			trimmed = abs
+		}
+		execArgs = append(execArgs, "-workspace", trimmed)
 	}
 
 	fmt.Fprintf(stdout, `[Unit]

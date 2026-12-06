@@ -5,9 +5,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -581,5 +584,351 @@ func TestHandleAttestPayload(t *testing.T) {
 				t.Fatalf("status = %d, want %d (body: %s)", w.Code, tc.want, w.Body.String())
 			}
 		})
+	}
+}
+
+func TestHandleFix(t *testing.T) {
+	h := NewHandler(newTestEngine(), config.Default())
+
+	src := "package vault\n\nfunc Unsafe() {}\n"
+	body, _ := json.Marshal(map[string]any{
+		"filename":     "vault.gno",
+		"source":       src,
+		"rule_id":      "",
+		"line":         0,
+		"min_severity": "info",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/fix", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/fix status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &rawMap); err != nil {
+		t.Fatalf("decode raw map: %v", err)
+	}
+	for _, key := range []string{
+		"original", "fixed", "changed", "applied", "diff",
+		"result", "score", "source_hash", "attestation", "gnokey_cmd", "adena_payload",
+	} {
+		if _, ok := rawMap[key]; !ok {
+			t.Errorf("/api/fix response missing key %q", key)
+		}
+	}
+
+	var resp fixResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode fixResponse: %v", err)
+	}
+	if resp.Original != src {
+		t.Errorf("Original = %q, want %q", resp.Original, src)
+	}
+	if resp.Result == nil || resp.Result.Target != "vault.gno" || resp.Result.FilesScanned != 1 {
+		t.Fatalf("unexpected Result: %+v", resp.Result)
+	}
+	if len(resp.Result.Findings) != 2 {
+		t.Fatalf("len(Findings) = %d, want 2", len(resp.Result.Findings))
+	}
+	if resp.SourceHash == "" {
+		t.Errorf("expected non-empty source_hash")
+	}
+
+	// Method & validation errors.
+	for _, tc := range []struct {
+		name   string
+		method string
+		body   string
+		want   int
+	}{
+		{"wrong method", http.MethodGet, "", http.StatusMethodNotAllowed},
+		{"malformed json", http.MethodPost, `{"source":`, http.StatusBadRequest},
+		{"invalid severity", http.MethodPost, `{"source":"package p","min_severity":"ultra"}`, http.StatusBadRequest},
+		{"oversized body", http.MethodPost, `{"source":"` + strings.Repeat("a", maxSourceRequestBytes+100) + `"}`, http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(tc.method, "/api/fix", strings.NewReader(tc.body))
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("status = %d, want %d (body: %s)", w.Code, tc.want, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestHandleWorkspaceList(t *testing.T) {
+	t.Run("disabled by default", func(t *testing.T) {
+		h := NewHandler(newTestEngine(), config.Default())
+		req := httptest.NewRequest(http.MethodGet, "/api/workspace/list", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		var resp workspaceListResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if resp.Enabled {
+			t.Fatalf("expected enabled=false when workspace is not configured")
+		}
+		if resp.Root != "" || resp.Current != "" || resp.Parent != "" || len(resp.Entries) != 0 {
+			t.Fatalf("unexpected disabled response: %+v", resp)
+		}
+	})
+
+	t.Run("enabled lists dirs first, skips hidden/vendor, rejects traversal and symlink escape", func(t *testing.T) {
+		ws := t.TempDir()
+		outside := t.TempDir()
+		if err := os.WriteFile(filepath.Join(outside, "secret.gno"), []byte("package secret\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+
+		// Create directories and files.
+		for _, dir := range []string{
+			".git",
+			"node_modules",
+			"target",
+			"vendor",
+			"alpha",
+			filepath.Join("zeta", "nested"),
+		} {
+			if err := os.MkdirAll(filepath.Join(ws, dir), 0755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for rel, content := range map[string]string{
+			"root.gno":             "package root\n",
+			"README.md":            "# ignored\n",
+			"alpha/one.gno":        "package alpha\n",
+			"alpha/two.gno":        "package alpha\n",
+			"alpha/notes.txt":      "ignored\n",
+			"zeta/nested/deep.gno": "package nested\n",
+			"node_modules/bad.gno": "package bad\n",
+		} {
+			if err := os.WriteFile(filepath.Join(ws, rel), []byte(content), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Symlink(outside, filepath.Join(ws, "escape_link")); err != nil {
+			t.Fatal(err)
+		}
+
+		h := NewHandlerWithOptions(newTestEngine(), config.Default(), Options{WorkspaceDir: ws})
+
+		// List root.
+		req := httptest.NewRequest(http.MethodGet, "/api/workspace/list", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("root list status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+		}
+		var rootResp workspaceListResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &rootResp); err != nil {
+			t.Fatalf("decode root list: %v", err)
+		}
+		if !rootResp.Enabled || rootResp.Current != "" || rootResp.Parent != "" {
+			t.Fatalf("unexpected root metadata: %+v", rootResp)
+		}
+		if len(rootResp.Entries) != 3 {
+			t.Fatalf("expected 3 entries (alpha, zeta, root.gno), got %+v", rootResp.Entries)
+		}
+		if rootResp.Entries[0].Name != "alpha" || !rootResp.Entries[0].IsDir || rootResp.Entries[0].GnoCount != 2 {
+			t.Errorf("entry[0] = %+v, want dir alpha with gno_count=2", rootResp.Entries[0])
+		}
+		if rootResp.Entries[1].Name != "zeta" || !rootResp.Entries[1].IsDir || rootResp.Entries[1].GnoCount != 0 {
+			t.Errorf("entry[1] = %+v, want dir zeta with gno_count=0", rootResp.Entries[1])
+		}
+		if rootResp.Entries[2].Name != "root.gno" || rootResp.Entries[2].IsDir {
+			t.Errorf("entry[2] = %+v, want file root.gno", rootResp.Entries[2])
+		}
+
+		// List nested subdirectory.
+		nestedReq := httptest.NewRequest(http.MethodGet, "/api/workspace/list?path=zeta/nested", nil)
+		nestedRec := httptest.NewRecorder()
+		h.ServeHTTP(nestedRec, nestedReq)
+		if nestedRec.Code != http.StatusOK {
+			t.Fatalf("nested list status = %d, want 200 (body: %s)", nestedRec.Code, nestedRec.Body.String())
+		}
+		var nestedResp workspaceListResponse
+		if err := json.Unmarshal(nestedRec.Body.Bytes(), &nestedResp); err != nil {
+			t.Fatalf("decode nested list: %v", err)
+		}
+		if nestedResp.Current != "zeta/nested" || nestedResp.Parent != "zeta" {
+			t.Errorf("nested current/parent = %q/%q, want zeta/nested and zeta", nestedResp.Current, nestedResp.Parent)
+		}
+		if len(nestedResp.Entries) != 1 || nestedResp.Entries[0].Path != "zeta/nested/deep.gno" {
+			t.Errorf("unexpected nested entries: %+v", nestedResp.Entries)
+		}
+
+		// Traversal & symlink escape rejections.
+		for _, badPath := range []string{"..", "../etc", "alpha/../../etc", "/etc", "escape_link"} {
+			r := httptest.NewRequest(http.MethodGet, "/api/workspace/list?path="+badPath, nil)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("GET /api/workspace/list?path=%s status = %d, want 400 (body: %s)", badPath, w.Code, w.Body.String())
+			}
+		}
+
+		// Wrong method.
+		badMethod := httptest.NewRequest(http.MethodPost, "/api/workspace/list", nil)
+		badRec := httptest.NewRecorder()
+		h.ServeHTTP(badRec, badMethod)
+		if badRec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("POST /api/workspace/list status = %d, want 405", badRec.Code)
+		}
+	})
+}
+
+func TestHandleWorkspaceScan(t *testing.T) {
+	t.Run("disabled returns 403", func(t *testing.T) {
+		h := NewHandler(newTestEngine(), config.Default())
+		req := httptest.NewRequest(http.MethodPost, "/api/workspace/scan", strings.NewReader(`{"path":""}`))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403 (body: %s)", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "-workspace") {
+			t.Errorf("expected -workspace hint in error body, got %s", rec.Body.String())
+		}
+	})
+
+	t.Run("scans directory and single file, rejects traversal and symlink escape", func(t *testing.T) {
+		ws := t.TempDir()
+		outside := t.TempDir()
+		if err := os.WriteFile(filepath.Join(outside, "escape.gno"), []byte("package escape\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+
+		realmDir := filepath.Join(ws, "demo", "vault")
+		if err := os.MkdirAll(realmDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		for name, content := range map[string]string{
+			"vault.gno":          "package vault\n\nfunc Unsafe() {}\n",
+			"helper.gno":         "package vault\n\nfunc Safe() {}\n",
+			"vault_test.gno":     "package vault\n\nfunc Unsafe() {}\n",
+			"vault_filetest.gno": "package vault\n\nfunc Unsafe() {}\n",
+		} {
+			if err := os.WriteFile(filepath.Join(realmDir, name), []byte(content), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Symlink(outside, filepath.Join(ws, "escape_dir")); err != nil {
+			t.Fatal(err)
+		}
+
+		h := NewHandlerWithOptions(newTestEngine(), config.Default(), Options{WorkspaceDir: ws})
+
+		// 1. Scan directory (skips *_test.gno and *_filetest.gno).
+		body, _ := json.Marshal(map[string]any{
+			"path":         "demo/vault",
+			"min_severity": "info",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/workspace/scan", bytes.NewReader(body))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST /api/workspace/scan status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+		}
+
+		var resp scanRealmResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode scan response: %v", err)
+		}
+		if resp.Result == nil || resp.Result.FilesScanned != 2 {
+			t.Fatalf("expected 2 files scanned (excluding tests), got %+v", resp.Result)
+		}
+		if len(resp.Files) != 2 {
+			t.Fatalf("expected 2 files in response map, got %d", len(resp.Files))
+		}
+		if len(resp.Result.Findings) != 2 {
+			t.Fatalf("expected 2 findings from vault.gno, got %d", len(resp.Result.Findings))
+		}
+		if resp.SourceHash == "" || resp.GnokeyCmd == "" || resp.Attestation.RealmPath != "demo/vault" {
+			t.Errorf("incomplete attestation fields: hash=%q cmd=%q realm=%q", resp.SourceHash, resp.GnokeyCmd, resp.Attestation.RealmPath)
+		}
+
+		// 2. Scan single .gno file.
+		fileBody, _ := json.Marshal(map[string]any{
+			"path":         "demo/vault/vault.gno",
+			"min_severity": "high",
+		})
+		fileReq := httptest.NewRequest(http.MethodPost, "/api/workspace/scan", bytes.NewReader(fileBody))
+		fileRec := httptest.NewRecorder()
+		h.ServeHTTP(fileRec, fileReq)
+		if fileRec.Code != http.StatusOK {
+			t.Fatalf("single file scan status = %d, want 200 (body: %s)", fileRec.Code, fileRec.Body.String())
+		}
+		var fileResp scanRealmResponse
+		if err := json.Unmarshal(fileRec.Body.Bytes(), &fileResp); err != nil {
+			t.Fatalf("decode single file response: %v", err)
+		}
+		if fileResp.Result.FilesScanned != 1 || len(fileResp.Result.Findings) != 1 || fileResp.Result.Findings[0].RuleID != "AEG901" {
+			t.Fatalf("unexpected single file result: %+v", fileResp.Result)
+		}
+
+		// 3. Traversal and symlink escape rejected with 400.
+		for _, badPath := range []string{"..", "../etc", "demo/../../etc", "/etc/passwd", "escape_dir", "escape_dir/escape.gno"} {
+			raw, _ := json.Marshal(map[string]any{"path": badPath})
+			r := httptest.NewRequest(http.MethodPost, "/api/workspace/scan", bytes.NewReader(raw))
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("POST /api/workspace/scan path=%q status = %d, want 400 (body: %s)", badPath, w.Code, w.Body.String())
+			}
+		}
+
+		// 4. Cap at 64 files.
+		manyDir := filepath.Join(ws, "many")
+		if err := os.MkdirAll(manyDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 70; i++ {
+			p := filepath.Join(manyDir, fmt.Sprintf("f%02d.gno", i))
+			if err := os.WriteFile(p, []byte("package many\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		manyBody, _ := json.Marshal(map[string]any{"path": "many"})
+		manyReq := httptest.NewRequest(http.MethodPost, "/api/workspace/scan", bytes.NewReader(manyBody))
+		manyRec := httptest.NewRecorder()
+		h.ServeHTTP(manyRec, manyReq)
+		if manyRec.Code != http.StatusOK {
+			t.Fatalf("many scan status = %d, want 200 (body: %s)", manyRec.Code, manyRec.Body.String())
+		}
+		var manyResp scanRealmResponse
+		if err := json.Unmarshal(manyRec.Body.Bytes(), &manyResp); err != nil {
+			t.Fatalf("decode many response: %v", err)
+		}
+		if len(manyResp.Files) != maxWorkspaceScanFiles {
+			t.Fatalf("len(Files) = %d, want capped at %d", len(manyResp.Files), maxWorkspaceScanFiles)
+		}
+	})
+}
+
+func TestServeWithOptionsGracefulShutdown(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- ServeWithOptions(ctx, "127.0.0.1:0", newTestEngine(), config.Default(), Options{WorkspaceDir: t.TempDir()})
+	}()
+
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("ServeWithOptions returned unexpected error: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("ServeWithOptions did not shut down after context cancellation")
 	}
 }
