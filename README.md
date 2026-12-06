@@ -1,29 +1,37 @@
 # aegis
 
-`aegis` is a static security analyzer for Gno smart contracts (`.gno` realms and packages). It parses Gno source files with Go's standard library AST parser and checks for access-control bugs, realm-crossing mistakes, reentrancy patterns, gas-limit DoS vectors, and non-deterministic code.
+`aegis` is a static security analyzer and audit attestation tool for Gno smart contracts (`.gno` realms and packages). It parses Gno source with Go's standard library AST parser, resolves package-wide call graphs across files in a realm, and checks 14 security rules covering access control, realm crossing, reentrancy, gas-limit DoS vectors, value transfers, and determinism.
 
-The tool compiles with zero external dependencies using Go 1.22 or newer.
+The binary compiles with Go 1.22 or newer and has no external Go dependencies.
 
 ## Build and install
 
-Build the binary from source:
+Build from source:
 
 ```bash
 go build -o aegis ./cmd/aegis
 ```
 
-Or install it into your `GOBIN`:
+Or install into your `GOBIN`:
 
 ```bash
 go install github.com/elangrr/aegis/cmd/aegis@latest
 ```
 
-## Quick start
+## CLI commands
+
+### Scan local contracts or live realms
 
 Scan a local file or directory:
 
 ```bash
 aegis scan ./r/demo/vault
+```
+
+Print a deterministic security score and letter grade (`A` through `F`) below the summary:
+
+```bash
+aegis scan -score ./r/demo/vault
 ```
 
 Change the output format (`text`, `json`, or `sarif`) or fail threshold (`info`, `low`, `medium`, `high`, `critical`, or `none`):
@@ -46,13 +54,57 @@ aegis scan -realm gno.land/r/demo/boards
 aegis scan -realm -rpc https://rpc.gno.land:443 gno.land/r/demo/boards
 ```
 
-Start the local web playground (default port `47310`), or bind directly to your Tailscale IPv4 address:
+### Generate key-free attestations
+
+`aegis attest` analyzes a local realm or a live realm over RPC, computes the SHA-256 hash of its `.gno` sources and its deterministic security score, and outputs a signing payload for the on-chain Aegis Registry. It never reads or handles private keys.
+
+```bash
+# Local path (infers realm path from gno.mod or directory layout, or pass -realm-path)
+aegis attest -realm-path gno.land/r/demo/vault -key mykey ./r/demo/vault
+
+# Live realm over RPC
+aegis attest -realm -key mykey gno.land/r/demo/boards
+
+# Machine-readable JSON with attestation, gnokey command, and Adena payload
+aegis attest -format json -realm gno.land/r/demo/boards
+
+# Adena wallet DoContract() payload only
+aegis attest -format adena -realm gno.land/r/demo/boards
+```
+
+Flags for `aegis attest`:
+
+- `-realm`: fetch the live realm over RPC instead of scanning a local path.
+- `-realm-path <path>`: realm path to record in the attestation (automatic with `-realm`; required for local paths when not inferable from `gno.mod` or path segments).
+- `-registry <path>`: target Aegis Registry realm path (default `gno.land/r/fluxen/aegis`).
+- `-key <name>`: `gnokey` account name placeholder in the printed command (default `<your-key>`).
+- `-rpc <url>`: RPC endpoint (defaults to `rpc_url` in `.aegis.toml`).
+- `-format text|json|adena`: output format (default `text`).
+
+### Onyx Testnet Security Explorer web UI
+
+Start the local web server on `127.0.0.1:47310`:
 
 ```bash
 aegis serve
+```
+
+Point the explorer at a specific RPC endpoint or bind directly to your Tailscale IPv4 address:
+
+```bash
+aegis serve -rpc https://rpc.gno.land:443
 aegis serve -tailscale
 aegis serve -addr 127.0.0.1:47310
 ```
+
+The web UI includes:
+
+- Live Onyx realm scoreboard with cached security scores and grades.
+- Inline annotated source viewer that highlights findings on the exact lines of each `.gno` file.
+- Adena wallet one-click attestation, which builds a `/vm.m_call` transaction to the on-chain registry and hands it to `window.adena.DoContract()` for signing in the browser.
+- Interactive playground for pasting and scanning `.gno` source directly.
+
+### Other commands
 
 List all built-in rules in text or JSON:
 
@@ -61,19 +113,35 @@ aegis rules
 aegis rules -format json
 ```
 
-Create a starter `.aegis.toml` in the current directory (fails if the file already exists):
+Create a starter `.aegis.toml` in the current directory (exits non-zero if the file already exists):
 
 ```bash
 aegis init
 ```
 
-Print the installed version:
+Print the version:
 
 ```bash
 aegis version
 ```
 
+## On-chain Aegis Registry realm
+
+The repository includes the on-chain Aegis Registry realm at `realm/r/fluxen/aegis` (deployed at `gno.land/r/fluxen/aegis`). It stores deterministic audit attestations keyed by realm path, including the SHA-256 source hash, security score, letter grade, severity counts, auditor address, block height, and `aegis` version.
+
+Use [scripts/deploy-onyx.sh](scripts/deploy-onyx.sh) to test, self-scan, and deploy the registry realm without hardcoding keys or mnemonics:
+
+```bash
+# Dry run: runs gno test, aegis scan -fail-on info, and prints the gnokey command
+./scripts/deploy-onyx.sh
+
+# Broadcast using your local gnokey account
+KEY_NAME=mykey CHAIN_ID=onyx ./scripts/deploy-onyx.sh --broadcast
+```
+
 ## Built-in rules
+
+`aegis` builds a package-wide call graph across all `.gno` files in a target so rules like `AEG001`, `AEG002`, and `AEG006` track helper calls across files.
 
 | ID | Severity | Category | Description |
 | --- | --- | --- | --- |
@@ -117,7 +185,7 @@ Or ignore all rules in a file with `//aegis:ignore-file`.
 
 ## Configuration
 
-`aegis` automatically loads `.aegis.toml` from the current working directory if it exists. You can also pass `-config <path>` to `aegis scan` or `aegis serve`.
+`aegis` automatically loads `.aegis.toml` from the current working directory if it exists. You can also pass `-config <path>` to `aegis scan`, `aegis attest`, or `aegis serve`.
 
 See [.aegis.example.toml](.aegis.example.toml) for a starter file:
 

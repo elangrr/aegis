@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/elangrr/aegis/internal/analyzer"
+	"github.com/elangrr/aegis/internal/attest"
 	"github.com/elangrr/aegis/internal/config"
+	"github.com/elangrr/aegis/internal/explorer"
 	"github.com/elangrr/aegis/internal/fetcher"
 )
 
@@ -24,6 +26,8 @@ const (
 	maxSourceRequestBytes = 2 << 20 // 2 MiB
 	maxRealmRequestBytes  = 64 << 10
 	defaultListenAddr     = "127.0.0.1:8080"
+	aegisVersion          = "0.1.0"
+	defaultKeyName        = "mykey"
 )
 
 // FetchFunc fetches a Gno.land realm's .gno files from an RPC endpoint.
@@ -33,6 +37,7 @@ type server struct {
 	engine        *analyzer.Engine
 	cfg           config.Config
 	customFetcher FetchFunc
+	explorer      *explorer.Explorer
 }
 
 // NewHandler builds the HTTP handler for the local aegis web playground.
@@ -53,10 +58,15 @@ func newHandler(engine *analyzer.Engine, cfg config.Config, customFetcher FetchF
 		customFetcher = fetcher.FetchRealm
 	}
 
+	exp := explorer.NewExplorerWithFetcher(engine, cfg, func(ctx context.Context, realmPath, rpcURL string) (*fetcher.FetchResult, error) {
+		return customFetcher(ctx, realmPath, rpcURL)
+	})
+
 	s := &server{
 		engine:        engine,
 		cfg:           cfg,
 		customFetcher: customFetcher,
+		explorer:      exp,
 	}
 
 	mux := http.NewServeMux()
@@ -64,6 +74,9 @@ func newHandler(engine *analyzer.Engine, cfg config.Config, customFetcher FetchF
 	mux.HandleFunc("/api/rules", s.handleRules)
 	mux.HandleFunc("/api/scan/source", s.handleScanSource)
 	mux.HandleFunc("/api/scan/realm", s.handleScanRealm)
+	mux.HandleFunc("/api/explorer", s.handleExplorerList)
+	mux.HandleFunc("/api/explorer/audit", s.handleExplorerAudit)
+	mux.HandleFunc("/api/attest/payload", s.handleAttestPayload)
 	return mux
 }
 
@@ -142,6 +155,15 @@ type scanSourceRequest struct {
 	MinSeverity string `json:"min_severity"`
 }
 
+type scanSourceResponse struct {
+	*analyzer.Result
+	Score        attest.AuditScore   `json:"score"`
+	SourceHash   string              `json:"source_hash"`
+	Attestation  attest.Attestation  `json:"attestation"`
+	GnokeyCmd    string              `json:"gnokey_cmd"`
+	AdenaPayload attest.AdenaPayload `json:"adena_payload"`
+}
+
 func (s *server) handleScanSource(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -171,8 +193,23 @@ func (s *server) handleScanSource(w http.ResponseWriter, r *http.Request) {
 		filename = "realm.gno"
 	}
 
-	res := s.engine.AnalyzeSource(filename, []byte(req.Source), opts)
-	writeJSON(w, http.StatusOK, res)
+	srcBytes := []byte(req.Source)
+	res := s.engine.AnalyzeSource(filename, srcBytes, opts)
+	files := map[string][]byte{filename: srcBytes}
+
+	att := attest.BuildAttestation(filename, files, res, aegisVersion)
+	rpcURL := s.effectiveRPCURL("")
+	gnokeyCmd := attest.FormatGnokeyCommand(att, attest.DefaultRegistryPath, defaultKeyName, rpcURL)
+	adenaPayload := attest.BuildAdenaPayload(att, attest.DefaultRegistryPath)
+
+	writeJSON(w, http.StatusOK, scanSourceResponse{
+		Result:       res,
+		Score:        att.Score,
+		SourceHash:   att.SourceHash,
+		Attestation:  att,
+		GnokeyCmd:    gnokeyCmd,
+		AdenaPayload: adenaPayload,
+	})
 }
 
 type scanRealmRequest struct {
@@ -182,8 +219,13 @@ type scanRealmRequest struct {
 }
 
 type scanRealmResponse struct {
-	Result *analyzer.Result  `json:"result"`
-	Files  map[string]string `json:"files"`
+	Result       *analyzer.Result    `json:"result"`
+	Files        map[string]string   `json:"files"`
+	Score        attest.AuditScore   `json:"score"`
+	SourceHash   string              `json:"source_hash"`
+	Attestation  attest.Attestation  `json:"attestation"`
+	GnokeyCmd    string              `json:"gnokey_cmd"`
+	AdenaPayload attest.AdenaPayload `json:"adena_payload"`
 }
 
 func (s *server) handleScanRealm(w http.ResponseWriter, r *http.Request) {
@@ -215,10 +257,7 @@ func (s *server) handleScanRealm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rpcURL := strings.TrimSpace(req.RPCURL)
-	if rpcURL == "" {
-		rpcURL = s.cfg.RPCURL
-	}
+	rpcURL := s.effectiveRPCURL(req.RPCURL)
 
 	fetched, err := s.customFetcher(r.Context(), req.RealmPath, rpcURL)
 	if err != nil {
@@ -231,16 +270,214 @@ func (s *server) handleScanRealm(w http.ResponseWriter, r *http.Request) {
 		target = req.RealmPath
 	}
 
+	effectiveRPC := strings.TrimSpace(fetched.RPCURL)
+	if effectiveRPC == "" {
+		effectiveRPC = rpcURL
+	}
+
 	res := s.engine.AnalyzeFiles(target, fetched.Files, opts)
 	filesOut := make(map[string]string, len(fetched.Files))
 	for name, content := range fetched.Files {
 		filesOut[name] = string(content)
 	}
 
+	att := attest.BuildAttestation(target, fetched.Files, res, aegisVersion)
+	gnokeyCmd := attest.FormatGnokeyCommand(att, attest.DefaultRegistryPath, defaultKeyName, effectiveRPC)
+	adenaPayload := attest.BuildAdenaPayload(att, attest.DefaultRegistryPath)
+
 	writeJSON(w, http.StatusOK, scanRealmResponse{
-		Result: res,
-		Files:  filesOut,
+		Result:       res,
+		Files:        filesOut,
+		Score:        att.Score,
+		SourceHash:   att.SourceHash,
+		Attestation:  att,
+		GnokeyCmd:    gnokeyCmd,
+		AdenaPayload: adenaPayload,
 	})
+}
+
+type explorerListResponse struct {
+	Realms       []explorer.RealmSummary `json:"realms"`
+	Featured     []string                `json:"featured"`
+	RPCURL       string                  `json:"rpc_url"`
+	RegistryPath string                  `json:"registry_path"`
+}
+
+func (s *server) handleExplorerList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	realms := s.explorer.ListSummaries()
+	if realms == nil {
+		realms = []explorer.RealmSummary{}
+	}
+	featured := explorer.DefaultFeaturedRealms()
+	if featured == nil {
+		featured = []string{}
+	}
+
+	writeJSON(w, http.StatusOK, explorerListResponse{
+		Realms:       realms,
+		Featured:     featured,
+		RPCURL:       s.effectiveRPCURL(""),
+		RegistryPath: attest.DefaultRegistryPath,
+	})
+}
+
+type explorerAuditRequest struct {
+	RealmPath string `json:"realm_path"`
+	RPCURL    string `json:"rpc_url"`
+}
+
+type explorerAuditResponse struct {
+	explorer.RealmSummary
+	Attestation  attest.Attestation  `json:"attestation"`
+	GnokeyCmd    string              `json:"gnokey_cmd"`
+	AdenaPayload attest.AdenaPayload `json:"adena_payload"`
+}
+
+func (s *server) handleExplorerAudit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	var req explorerAuditRequest
+	if err := decodeJSONBody(w, r, maxRealmRequestBytes, &req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if strings.TrimSpace(req.RealmPath) == "" {
+		writeError(w, http.StatusBadRequest, "realm_path is required")
+		return
+	}
+
+	rpcURL := s.effectiveRPCURL(req.RPCURL)
+	summary, err := s.explorer.AuditAndCache(r.Context(), req.RealmPath, rpcURL)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("audit realm failed: %v", err))
+		return
+	}
+
+	filesBytes := make(map[string][]byte, len(summary.Files))
+	for name, content := range summary.Files {
+		filesBytes[name] = []byte(content)
+	}
+	res := &analyzer.Result{
+		Target:       summary.RealmPath,
+		FilesScanned: summary.FilesScanned,
+		Findings:     summary.Findings,
+	}
+
+	att := attest.BuildAttestation(summary.RealmPath, filesBytes, res, aegisVersion)
+	att.SourceHash = summary.SourceHash
+	att.Score = summary.Score
+
+	effectiveRPC := summary.RPCURL
+	if effectiveRPC == "" {
+		effectiveRPC = rpcURL
+	}
+	gnokeyCmd := attest.FormatGnokeyCommand(att, attest.DefaultRegistryPath, defaultKeyName, effectiveRPC)
+	adenaPayload := attest.BuildAdenaPayload(att, attest.DefaultRegistryPath)
+
+	writeJSON(w, http.StatusOK, explorerAuditResponse{
+		RealmSummary: summary,
+		Attestation:  att,
+		GnokeyCmd:    gnokeyCmd,
+		AdenaPayload: adenaPayload,
+	})
+}
+
+type attestPayloadRequest struct {
+	RealmPath    string            `json:"realm_path"`
+	Files        map[string]string `json:"files"`
+	RegistryPath string            `json:"registry_path"`
+	RPCURL       string            `json:"rpc_url"`
+	MinSeverity  string            `json:"min_severity"`
+}
+
+type attestPayloadResponse struct {
+	Attestation  attest.Attestation  `json:"attestation"`
+	GnokeyCmd    string              `json:"gnokey_cmd"`
+	AdenaPayload attest.AdenaPayload `json:"adena_payload"`
+}
+
+func (s *server) handleAttestPayload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	var req attestPayloadRequest
+	if err := decodeJSONBody(w, r, maxSourceRequestBytes, &req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request body exceeds 2MB limit")
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	realmPath := strings.TrimSpace(req.RealmPath)
+	if realmPath == "" {
+		writeError(w, http.StatusBadRequest, "realm_path is required")
+		return
+	}
+	if len(req.Files) == 0 {
+		writeError(w, http.StatusBadRequest, "files must not be empty")
+		return
+	}
+
+	opts, err := s.buildOptions(req.MinSeverity)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	filesBytes := make(map[string][]byte, len(req.Files))
+	for name, content := range req.Files {
+		filesBytes[name] = []byte(content)
+	}
+
+	res := s.engine.AnalyzeFiles(realmPath, filesBytes, opts)
+
+	registryPath := strings.TrimSpace(req.RegistryPath)
+	if registryPath == "" {
+		registryPath = attest.DefaultRegistryPath
+	}
+	rpcURL := s.effectiveRPCURL(req.RPCURL)
+
+	att := attest.BuildAttestation(realmPath, filesBytes, res, aegisVersion)
+	gnokeyCmd := attest.FormatGnokeyCommand(att, registryPath, defaultKeyName, rpcURL)
+	adenaPayload := attest.BuildAdenaPayload(att, registryPath)
+
+	writeJSON(w, http.StatusOK, attestPayloadResponse{
+		Attestation:  att,
+		GnokeyCmd:    gnokeyCmd,
+		AdenaPayload: adenaPayload,
+	})
+}
+
+func (s *server) effectiveRPCURL(override string) string {
+	if u := strings.TrimSpace(override); u != "" {
+		return u
+	}
+	if u := strings.TrimSpace(s.cfg.RPCURL); u != "" {
+		return u
+	}
+	return fetcher.DefaultRPCURL
 }
 
 func (s *server) buildOptions(minSeverityOverride string) (analyzer.Options, error) {

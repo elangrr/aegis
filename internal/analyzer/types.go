@@ -84,6 +84,17 @@ type Rule interface {
 	Check(ctx *FileContext) []Finding
 }
 
+// PackageContext holds cross-file symbol and call-graph metadata for a Gno package directory.
+type PackageContext struct {
+	Dir             string
+	Files           []*FileContext
+	PackageVars     map[string]bool
+	Functions       map[string]*ast.FuncDecl
+	AuthHelpers     map[string]bool
+	ExternalCallers map[string]bool
+	StateMutators   map[string]bool
+}
+
 // FileContext holds the parsed AST, token FileSet, and raw lines of a single .gno file.
 type FileContext struct {
 	Path    string
@@ -94,6 +105,7 @@ type FileContext struct {
 	IsTest  bool
 	IsRealm bool
 	Imports map[string]string // local alias (or last path segment) -> full import path
+	Package *PackageContext   // non-nil when analyzed as part of a package
 }
 
 // PositionOf returns 1-based line and column for an AST node position.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/elangrr/aegis/internal/analyzer"
+	"github.com/elangrr/aegis/internal/attest"
 	"github.com/elangrr/aegis/internal/config"
 )
 
@@ -313,5 +315,186 @@ func TestResolveServeAddrAndTailscale(t *testing.T) {
 	}
 	if isTailscaleIPv4(net.ParseIP("100.63.255.255")) || isTailscaleIPv4(net.ParseIP("192.168.1.1")) {
 		t.Fatalf("expected non-Tailscale IPs to be rejected")
+	}
+}
+
+func TestRunScanScore(t *testing.T) {
+	tmp := t.TempDir()
+	target := writeSampleGno(t, tmp)
+	testRules := sampleTestRules()
+
+	eng := analyzer.NewEngine(testRules)
+	expectedRes, err := eng.AnalyzePath(target, analyzer.Options{})
+	if err != nil {
+		t.Fatalf("analyze path: %v", err)
+	}
+	wantScore := attest.ComputeScore(expectedRes)
+	wantLine := fmt.Sprintf(
+		"Score: %d/100 (Grade %s) [critical: %d, high: %d, medium: %d, low: %d, info: %d]",
+		wantScore.Score, wantScore.Grade,
+		wantScore.Critical, wantScore.High, wantScore.Medium, wantScore.Low, wantScore.Info,
+	)
+
+	var stdout, stderr bytes.Buffer
+	code := runWithRules([]string{"scan", "-score", "-fail-on", "none", target}, &stdout, &stderr, testRules)
+	if code != 0 {
+		t.Fatalf("scan -score failed (%d): %s", code, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "Summary:") {
+		t.Errorf("expected Summary line in output:\n%s", out)
+	}
+	if !strings.Contains(out, wantLine) {
+		t.Errorf("expected score line %q in output:\n%s", wantLine, out)
+	}
+
+	// -score should not corrupt JSON output.
+	stdout.Reset()
+	stderr.Reset()
+	code = runWithRules([]string{"scan", "-score", "-format", "json", "-fail-on", "none", target}, &stdout, &stderr, testRules)
+	if code != 0 {
+		t.Fatalf("scan -score -format json failed (%d): %s", code, stderr.String())
+	}
+	var decoded analyzer.Result
+	if err := json.Unmarshal(stdout.Bytes(), &decoded); err != nil {
+		t.Fatalf("expected valid JSON when -score is passed with -format json: %v\n%s", err, stdout.String())
+	}
+}
+
+func TestRunAttestFormats(t *testing.T) {
+	tmp := t.TempDir()
+	target := writeSampleGno(t, tmp)
+	testRules := sampleTestRules()
+
+	t.Run("text", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runWithRules([]string{
+			"attest",
+			"-realm-path", "gno.land/r/demo/vault",
+			"-key", "mykey",
+			"-format", "text",
+			target,
+		}, &stdout, &stderr, testRules)
+		if code != 0 {
+			t.Fatalf("attest text failed (%d): %s", code, stderr.String())
+		}
+		out := stdout.String()
+		for _, want := range []string{"Realm:", "gno.land/r/demo/vault", "Source Hash:", "Score:", "(Grade ", "Files:"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("attest text output missing %q:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("json", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runWithRules([]string{
+			"attest",
+			"-realm-path", "gno.land/r/demo/vault",
+			"-registry", attest.DefaultRegistryPath,
+			"-key", "mykey",
+			"-format", "json",
+			target,
+		}, &stdout, &stderr, testRules)
+		if code != 0 {
+			t.Fatalf("attest json failed (%d): %s", code, stderr.String())
+		}
+
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(stdout.Bytes(), &raw); err != nil {
+			t.Fatalf("invalid attest JSON: %v\n%s", err, stdout.String())
+		}
+		for _, key := range []string{"attestation", "gnokey_cmd", "adena_payload"} {
+			if _, ok := raw[key]; !ok {
+				t.Errorf("attest json missing top-level key %q:\n%s", key, stdout.String())
+			}
+		}
+
+		var decoded attestJSONOutput
+		if err := json.Unmarshal(stdout.Bytes(), &decoded); err != nil {
+			t.Fatalf("decode attestJSONOutput: %v", err)
+		}
+		if decoded.Attestation.RealmPath != "gno.land/r/demo/vault" {
+			t.Errorf("unexpected realm_path: %q", decoded.Attestation.RealmPath)
+		}
+		if decoded.Attestation.FilesScanned != 1 {
+			t.Errorf("expected 1 file scanned, got %d", decoded.Attestation.FilesScanned)
+		}
+		if decoded.Attestation.AegisVersion == "" {
+			t.Errorf("expected non-empty aegis_version")
+		}
+	})
+
+	t.Run("adena", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runWithRules([]string{
+			"attest",
+			"-realm-path", "gno.land/r/demo/vault",
+			"-format", "adena",
+			target,
+		}, &stdout, &stderr, testRules)
+		if code != 0 {
+			t.Fatalf("attest adena failed (%d): %s", code, stderr.String())
+		}
+
+		var payload attest.AdenaPayload
+		if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+			t.Fatalf("invalid adena payload JSON: %v\n%s", err, stdout.String())
+		}
+	})
+
+	t.Run("missing realm-path errors on non-inferable path", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runWithRules([]string{"attest", target}, &stdout, &stderr, testRules)
+		if code != 2 {
+			t.Fatalf("expected exit 2 when -realm-path cannot be inferred, got %d (stderr: %s)", code, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "-realm-path") {
+			t.Errorf("expected -realm-path hint in stderr, got %q", stderr.String())
+		}
+	})
+
+	t.Run("infers realm-path from gno.mod", func(t *testing.T) {
+		dir := t.TempDir()
+		writeSampleGno(t, dir)
+		modContent := "module gno.land/r/demo/inferred\n\ngno 0.9\n"
+		if err := os.WriteFile(filepath.Join(dir, "gno.mod"), []byte(modContent), 0644); err != nil {
+			t.Fatalf("write gno.mod: %v", err)
+		}
+
+		var stdout, stderr bytes.Buffer
+		code := runWithRules([]string{"attest", "-format", "json", dir}, &stdout, &stderr, testRules)
+		if code != 0 {
+			t.Fatalf("attest with gno.mod failed (%d): %s", code, stderr.String())
+		}
+		var decoded attestJSONOutput
+		if err := json.Unmarshal(stdout.Bytes(), &decoded); err != nil {
+			t.Fatalf("decode attestJSONOutput: %v", err)
+		}
+		if decoded.Attestation.RealmPath != "gno.land/r/demo/inferred" {
+			t.Errorf("expected inferred realm_path gno.land/r/demo/inferred, got %q", decoded.Attestation.RealmPath)
+		}
+	})
+
+	t.Run("invalid format exits 2", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runWithRules([]string{"attest", "-realm-path", "gno.land/r/demo/vault", "-format", "yaml", target}, &stdout, &stderr, testRules)
+		if code != 2 {
+			t.Fatalf("expected exit 2 for invalid format, got %d", code)
+		}
+	})
+}
+
+func TestServeHelpIncludesRPCFlag(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"serve", "-h"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("serve -h failed with exit %d", code)
+	}
+	help := stderr.String()
+	for _, flagName := range []string{"-rpc", "-tailscale", "-addr"} {
+		if !strings.Contains(help, flagName) {
+			t.Errorf("serve help missing %s:\n%s", flagName, help)
+		}
 	}
 }

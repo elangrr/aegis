@@ -585,12 +585,22 @@ func (gno006Rule) Meta() analyzer.RuleMetadata {
 }
 
 func (r gno006Rule) Check(ctx *analyzer.FileContext) []analyzer.Finding {
-	if !ctx.IsRealm {
+	if !ctx.IsRealm || ctx.AST == nil {
 		return nil
 	}
 	meta := r.Meta()
 	pkgVars := vdCollectPkgVars(ctx.AST)
-	if len(pkgVars) == 0 {
+	var externalCallers, stateMutators map[string]bool
+	if ctx.Package != nil {
+		for k, v := range ctx.Package.PackageVars {
+			if v {
+				pkgVars[k] = true
+			}
+		}
+		externalCallers = ctx.Package.ExternalCallers
+		stateMutators = ctx.Package.StateMutators
+	}
+	if len(pkgVars) == 0 && len(stateMutators) == 0 {
 		return nil
 	}
 
@@ -600,8 +610,8 @@ func (r gno006Rule) Check(ctx *analyzer.FileContext) []analyzer.Finding {
 		if !ok || fn.Body == nil {
 			continue
 		}
-		shadowed := vdCollectShadowedVars(fn, pkgVars)
-		vdCheckCEIBlock(ctx, meta, fn.Body.List, pkgVars, shadowed, "", &findings)
+		shadowed := vdCollectLocalNames(fn)
+		vdCheckCEIBlock(ctx, meta, fn.Body.List, pkgVars, shadowed, externalCallers, stateMutators, "", &findings)
 	}
 	return findings
 }
@@ -614,6 +624,8 @@ func vdCheckCEIBlock(
 	stmts []ast.Stmt,
 	pkgVars map[string]bool,
 	shadowed map[string]bool,
+	externalCallers map[string]bool,
+	stateMutators map[string]bool,
 	incomingExtCall string,
 	findings *[]analyzer.Finding,
 ) string {
@@ -622,7 +634,7 @@ func vdCheckCEIBlock(
 		if node == nil || callDesc == "" {
 			return
 		}
-		for _, mut := range vdFindStateMutations(node, pkgVars, shadowed) {
+		for _, mut := range vdFindStateMutations(node, pkgVars, shadowed, stateMutators) {
 			*findings = append(*findings, ctx.NewFinding(
 				meta,
 				mut.node,
@@ -646,24 +658,24 @@ func vdCheckCEIBlock(
 			}
 			if extCall == "" {
 				if s.Init != nil {
-					if c := vdFindExternalCallInStmt(ctx, s.Init); c != "" {
+					if c := vdFindExternalCallInStmt(ctx, s.Init, externalCallers, shadowed); c != "" {
 						extCall = c
 					}
 				}
 				if extCall == "" {
-					if c := vdFindExternalCallInExpr(ctx, s.Cond); c != "" {
+					if c := vdFindExternalCallInExpr(ctx, s.Cond, externalCallers, shadowed); c != "" {
 						extCall = c
 					}
 				}
 			}
-			thenExt := vdCheckCEIBlock(ctx, meta, s.Body.List, pkgVars, shadowed, extCall, findings)
+			thenExt := vdCheckCEIBlock(ctx, meta, s.Body.List, pkgVars, shadowed, externalCallers, stateMutators, extCall, findings)
 			var elseExt string
 			if s.Else != nil {
 				switch e := s.Else.(type) {
 				case *ast.BlockStmt:
-					elseExt = vdCheckCEIBlock(ctx, meta, e.List, pkgVars, shadowed, extCall, findings)
+					elseExt = vdCheckCEIBlock(ctx, meta, e.List, pkgVars, shadowed, externalCallers, stateMutators, extCall, findings)
 				case *ast.IfStmt:
-					elseExt = vdCheckCEIBlock(ctx, meta, []ast.Stmt{e}, pkgVars, shadowed, extCall, findings)
+					elseExt = vdCheckCEIBlock(ctx, meta, []ast.Stmt{e}, pkgVars, shadowed, externalCallers, stateMutators, extCall, findings)
 				}
 			}
 			if extCall == "" {
@@ -680,17 +692,17 @@ func vdCheckCEIBlock(
 				flagMutations(s.Init, extCall)
 				flagMutations(s.Post, extCall)
 			}
-			loopExt := vdCheckCEIBlock(ctx, meta, s.Body.List, pkgVars, shadowed, extCall, findings)
+			loopExt := vdCheckCEIBlock(ctx, meta, s.Body.List, pkgVars, shadowed, externalCallers, stateMutators, extCall, findings)
 			if extCall == "" && loopExt != "" {
 				extCall = loopExt
 			}
 		case *ast.RangeStmt:
-			loopExt := vdCheckCEIBlock(ctx, meta, s.Body.List, pkgVars, shadowed, extCall, findings)
+			loopExt := vdCheckCEIBlock(ctx, meta, s.Body.List, pkgVars, shadowed, externalCallers, stateMutators, extCall, findings)
 			if extCall == "" && loopExt != "" {
 				extCall = loopExt
 			}
 		case *ast.BlockStmt:
-			innerExt := vdCheckCEIBlock(ctx, meta, s.List, pkgVars, shadowed, extCall, findings)
+			innerExt := vdCheckCEIBlock(ctx, meta, s.List, pkgVars, shadowed, externalCallers, stateMutators, extCall, findings)
 			if extCall == "" && innerExt != "" && !vdBlockTerminates(s.List) {
 				extCall = innerExt
 			}
@@ -700,7 +712,7 @@ func vdCheckCEIBlock(
 			}
 			for _, cc := range s.Body.List {
 				if clause, ok := cc.(*ast.CaseClause); ok {
-					clauseExt := vdCheckCEIBlock(ctx, meta, clause.Body, pkgVars, shadowed, extCall, findings)
+					clauseExt := vdCheckCEIBlock(ctx, meta, clause.Body, pkgVars, shadowed, externalCallers, stateMutators, extCall, findings)
 					if extCall == "" && clauseExt != "" && !vdBlockTerminates(clause.Body) {
 						extCall = clauseExt
 					}
@@ -710,7 +722,7 @@ func vdCheckCEIBlock(
 			if extCall != "" {
 				flagMutations(stmt, extCall)
 			} else {
-				if c := vdFindExternalCallInStmt(ctx, stmt); c != "" {
+				if c := vdFindExternalCallInStmt(ctx, stmt, externalCallers, shadowed); c != "" {
 					extCall = c
 				}
 			}
@@ -719,7 +731,7 @@ func vdCheckCEIBlock(
 	return extCall
 }
 
-func vdFindExternalCallInStmt(ctx *analyzer.FileContext, stmt ast.Stmt) string {
+func vdFindExternalCallInStmt(ctx *analyzer.FileContext, stmt ast.Stmt, externalCallers, shadowed map[string]bool) string {
 	var found string
 	ast.Inspect(stmt, func(n ast.Node) bool {
 		if found != "" {
@@ -732,7 +744,7 @@ func vdFindExternalCallInStmt(ctx *analyzer.FileContext, stmt ast.Stmt) string {
 		if !ok {
 			return true
 		}
-		if desc := vdExternalCallDesc(ctx, call); desc != "" {
+		if desc := vdExternalCallDesc(ctx, call, externalCallers, shadowed); desc != "" {
 			found = desc
 			return false
 		}
@@ -741,7 +753,7 @@ func vdFindExternalCallInStmt(ctx *analyzer.FileContext, stmt ast.Stmt) string {
 	return found
 }
 
-func vdFindExternalCallInExpr(ctx *analyzer.FileContext, expr ast.Expr) string {
+func vdFindExternalCallInExpr(ctx *analyzer.FileContext, expr ast.Expr, externalCallers, shadowed map[string]bool) string {
 	if expr == nil {
 		return ""
 	}
@@ -757,7 +769,7 @@ func vdFindExternalCallInExpr(ctx *analyzer.FileContext, expr ast.Expr) string {
 		if !ok {
 			return true
 		}
-		if desc := vdExternalCallDesc(ctx, call); desc != "" {
+		if desc := vdExternalCallDesc(ctx, call, externalCallers, shadowed); desc != "" {
 			found = desc
 			return false
 		}
@@ -766,9 +778,15 @@ func vdFindExternalCallInExpr(ctx *analyzer.FileContext, expr ast.Expr) string {
 	return found
 }
 
-func vdExternalCallDesc(ctx *analyzer.FileContext, call *ast.CallExpr) string {
+func vdExternalCallDesc(ctx *analyzer.FileContext, call *ast.CallExpr, externalCallers, shadowed map[string]bool) string {
 	if vdIsSendCoinsCall(call) {
 		return "SendCoins()"
+	}
+	if ident, ok := call.Fun.(*ast.Ident); ok {
+		if externalCallers != nil && externalCallers[ident.Name] && !shadowed[ident.Name] {
+			return fmt.Sprintf("%s() (external call)", ident.Name)
+		}
+		return ""
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
@@ -977,7 +995,7 @@ func (r gno008Rule) Check(ctx *analyzer.FileContext) []analyzer.Finding {
 
 		// 2. Flag package-level state mutations inside Render.
 		if len(pkgVars) > 0 {
-			for _, mut := range vdFindStateMutations(fn.Body, pkgVars, shadowed) {
+			for _, mut := range vdFindStateMutations(fn.Body, pkgVars, shadowed, nil) {
 				findings = append(findings, ctx.NewFinding(
 					meta,
 					mut.node,
@@ -1021,13 +1039,13 @@ func vdCollectPkgVars(file *ast.File) map[string]bool {
 	return vars
 }
 
-func vdCollectShadowedVars(fn *ast.FuncDecl, pkgVars map[string]bool) map[string]bool {
-	shadowed := map[string]bool{}
+func vdCollectLocalNames(fn *ast.FuncDecl) map[string]bool {
+	locals := map[string]bool{}
 	if fn.Type != nil && fn.Type.Params != nil {
 		for _, f := range fn.Type.Params.List {
 			for _, name := range f.Names {
-				if pkgVars[name.Name] {
-					shadowed[name.Name] = true
+				if name.Name != "_" {
+					locals[name.Name] = true
 				}
 			}
 		}
@@ -1035,8 +1053,8 @@ func vdCollectShadowedVars(fn *ast.FuncDecl, pkgVars map[string]bool) map[string
 	if fn.Type != nil && fn.Type.Results != nil {
 		for _, f := range fn.Type.Results.List {
 			for _, name := range f.Names {
-				if pkgVars[name.Name] {
-					shadowed[name.Name] = true
+				if name.Name != "_" {
+					locals[name.Name] = true
 				}
 			}
 		}
@@ -1046,24 +1064,43 @@ func vdCollectShadowedVars(fn *ast.FuncDecl, pkgVars map[string]bool) map[string
 		case *ast.AssignStmt:
 			if node.Tok == token.DEFINE {
 				for _, lhs := range node.Lhs {
-					if ident, ok := lhs.(*ast.Ident); ok && pkgVars[ident.Name] {
-						shadowed[ident.Name] = true
+					if ident, ok := lhs.(*ast.Ident); ok && ident.Name != "_" {
+						locals[ident.Name] = true
 					}
 				}
 			}
 		case *ast.ValueSpec:
 			for _, name := range node.Names {
-				if pkgVars[name.Name] {
-					shadowed[name.Name] = true
+				if name.Name != "_" {
+					locals[name.Name] = true
+				}
+			}
+		case *ast.RangeStmt:
+			if node.Tok == token.DEFINE {
+				if ident, ok := node.Key.(*ast.Ident); ok && ident.Name != "_" {
+					locals[ident.Name] = true
+				}
+				if ident, ok := node.Value.(*ast.Ident); ok && ident.Name != "_" {
+					locals[ident.Name] = true
 				}
 			}
 		}
 		return true
 	})
+	return locals
+}
+
+func vdCollectShadowedVars(fn *ast.FuncDecl, pkgVars map[string]bool) map[string]bool {
+	shadowed := map[string]bool{}
+	for name := range vdCollectLocalNames(fn) {
+		if pkgVars[name] {
+			shadowed[name] = true
+		}
+	}
 	return shadowed
 }
 
-func vdFindStateMutations(root ast.Node, pkgVars map[string]bool, shadowed map[string]bool) []vdStateMutation {
+func vdFindStateMutations(root ast.Node, pkgVars map[string]bool, shadowed map[string]bool, stateMutators map[string]bool) []vdStateMutation {
 	var muts []vdStateMutation
 	ast.Inspect(root, func(n ast.Node) bool {
 		switch node := n.(type) {
@@ -1091,7 +1128,7 @@ func vdFindStateMutations(root ast.Node, pkgVars map[string]bool, shadowed map[s
 			switch fn := node.Fun.(type) {
 			case *ast.SelectorExpr:
 				m := fn.Sel.Name
-				if m == "Set" || m == "Remove" || m == "Delete" {
+				if m == "Set" || m == "Remove" || m == "Delete" || m == "Append" {
 					if v := vdRootPkgVar(fn.X, pkgVars, shadowed); v != "" {
 						muts = append(muts, vdStateMutation{
 							node: node,
@@ -1107,6 +1144,11 @@ func vdFindStateMutations(root ast.Node, pkgVars map[string]bool, shadowed map[s
 							desc: fmt.Sprintf("delete(%s, ...)", v),
 						})
 					}
+				} else if stateMutators != nil && stateMutators[fn.Name] && !shadowed[fn.Name] {
+					muts = append(muts, vdStateMutation{
+						node: node,
+						desc: fmt.Sprintf("%s() (mutates state)", fn.Name),
+					})
 				}
 			}
 		}

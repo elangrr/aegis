@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/elangrr/aegis/internal/analyzer"
+	"github.com/elangrr/aegis/internal/attest"
 	"github.com/elangrr/aegis/internal/config"
+	"github.com/elangrr/aegis/internal/explorer"
 	"github.com/elangrr/aegis/internal/fetcher"
 )
 
@@ -75,9 +77,32 @@ func TestHandleIndex(t *testing.T) {
 		t.Fatalf("Content-Type = %q, want text/html", ct)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"aegis", "Load Vulnerable Example", "Audit Live Realm", "Download JSON"} {
+	for _, want := range []string{
+		"aegis",
+		"Onyx Explorer",
+		"Paste .gno Code",
+		"Audit Live Realm",
+		"Load Vulnerable Example",
+		"Inline Annotated Source Viewer",
+		"Publish with Adena",
+		"Copy gnokey Command",
+		"Rule Catalog",
+		"Download JSON",
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("index.html missing expected text %q", want)
+		}
+	}
+	// Ensure zero external CDN links in embedded HTML.
+	for _, forbidden := range []string{
+		"<script src=\"http",
+		"<link rel=\"stylesheet\" href=\"http",
+		"cdn.jsdelivr.net",
+		"unpkg.com",
+		"fonts.googleapis.com",
+	} {
+		if strings.Contains(body, forbidden) {
+			t.Errorf("index.html contains forbidden external reference %q", forbidden)
 		}
 	}
 
@@ -335,5 +360,224 @@ func TestServeGracefulShutdown(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("Serve did not shut down after context cancellation")
+	}
+}
+
+func TestHandleScanSource_IncludesAttestationFields(t *testing.T) {
+	h := NewHandler(newTestEngine(), config.Default())
+
+	raw, _ := json.Marshal(map[string]any{
+		"filename": "vault.gno",
+		"source":   "package vault\n\nfunc Unsafe() {}\n",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/scan/source", bytes.NewReader(raw))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &rawMap); err != nil {
+		t.Fatalf("decode raw map: %v", err)
+	}
+	for _, key := range []string{"target", "files_scanned", "findings", "score", "source_hash", "gnokey_cmd", "adena_payload"} {
+		if _, ok := rawMap[key]; !ok {
+			t.Errorf("/api/scan/source response missing key %q", key)
+		}
+	}
+}
+
+func TestHandleScanRealm_IncludesAttestationFields(t *testing.T) {
+	custom := func(_ context.Context, realmPath, rpcURL string) (*fetcher.FetchResult, error) {
+		return &fetcher.FetchResult{
+			RealmPath: realmPath,
+			RPCURL:    rpcURL,
+			Files: map[string][]byte{
+				"vault.gno": []byte("package vault\n\nfunc Unsafe() {}\n"),
+			},
+		}, nil
+	}
+
+	h := NewHandlerWithFetcher(newTestEngine(), config.Default(), custom)
+	raw, _ := json.Marshal(map[string]any{
+		"realm_path": "gno.land/r/demo/vault",
+		"rpc_url":    "https://rpc.onyx.gno.land:443",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/scan/realm", bytes.NewReader(raw))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &rawMap); err != nil {
+		t.Fatalf("decode raw map: %v", err)
+	}
+	for _, key := range []string{"result", "files", "score", "source_hash", "gnokey_cmd", "adena_payload"} {
+		if _, ok := rawMap[key]; !ok {
+			t.Errorf("/api/scan/realm response missing key %q", key)
+		}
+	}
+}
+
+func TestHandleExplorer_ListAndAuditCache(t *testing.T) {
+	custom := func(_ context.Context, realmPath, rpcURL string) (*fetcher.FetchResult, error) {
+		return &fetcher.FetchResult{
+			RealmPath: realmPath,
+			RPCURL:    rpcURL,
+			Files: map[string][]byte{
+				"boards.gno": []byte("package boards\n\nfunc Unsafe() {}\n"),
+			},
+		}, nil
+	}
+
+	h := NewHandlerWithFetcher(newTestEngine(), config.Default(), custom)
+
+	// 1. Initial GET /api/explorer returns empty realms list + featured + metadata.
+	req := httptest.NewRequest(http.MethodGet, "/api/explorer", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/explorer status = %d, want 200", rec.Code)
+	}
+
+	var listResp struct {
+		Realms       []explorer.RealmSummary `json:"realms"`
+		Featured     []string                `json:"featured"`
+		RPCURL       string                  `json:"rpc_url"`
+		RegistryPath string                  `json:"registry_path"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode /api/explorer: %v", err)
+	}
+	if len(listResp.Realms) != 0 {
+		t.Fatalf("expected 0 cached realms initially, got %d", len(listResp.Realms))
+	}
+	if len(listResp.Featured) == 0 {
+		t.Fatal("expected non-empty featured realms")
+	}
+	if listResp.RegistryPath != attest.DefaultRegistryPath {
+		t.Fatalf("registry_path = %q, want %q", listResp.RegistryPath, attest.DefaultRegistryPath)
+	}
+
+	// 2. POST /api/explorer/audit audits and caches the realm.
+	auditBody, _ := json.Marshal(map[string]any{
+		"realm_path": "gno.land/r/demo/boards",
+		"rpc_url":    "https://rpc.onyx.gno.land:443",
+	})
+	auditReq := httptest.NewRequest(http.MethodPost, "/api/explorer/audit", bytes.NewReader(auditBody))
+	auditRec := httptest.NewRecorder()
+	h.ServeHTTP(auditRec, auditReq)
+	if auditRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/explorer/audit status = %d, want 200 (body: %s)", auditRec.Code, auditRec.Body.String())
+	}
+
+	var auditResp struct {
+		explorer.RealmSummary
+		Attestation  attest.Attestation  `json:"attestation"`
+		GnokeyCmd    string              `json:"gnokey_cmd"`
+		AdenaPayload attest.AdenaPayload `json:"adena_payload"`
+	}
+	if err := json.Unmarshal(auditRec.Body.Bytes(), &auditResp); err != nil {
+		t.Fatalf("decode /api/explorer/audit: %v", err)
+	}
+	if auditResp.RealmPath != "gno.land/r/demo/boards" {
+		t.Fatalf("RealmPath = %q, want gno.land/r/demo/boards", auditResp.RealmPath)
+	}
+	if auditResp.FilesScanned != 1 || len(auditResp.Findings) != 2 {
+		t.Fatalf("unexpected audit counts: files=%d findings=%d", auditResp.FilesScanned, len(auditResp.Findings))
+	}
+	if auditResp.Attestation.RealmPath != "gno.land/r/demo/boards" {
+		t.Fatalf("Attestation.RealmPath = %q, want gno.land/r/demo/boards", auditResp.Attestation.RealmPath)
+	}
+
+	// 3. Subsequent GET /api/explorer returns the cached realm.
+	req2 := httptest.NewRequest(http.MethodGet, "/api/explorer", nil)
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("GET /api/explorer (2) status = %d, want 200", rec2.Code)
+	}
+	if err := json.Unmarshal(rec2.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode /api/explorer (2): %v", err)
+	}
+	if len(listResp.Realms) != 1 || listResp.Realms[0].RealmPath != "gno.land/r/demo/boards" {
+		t.Fatalf("expected cached gno.land/r/demo/boards, got %+v", listResp.Realms)
+	}
+
+	// 4. Method and validation errors.
+	badMethod := httptest.NewRequest(http.MethodPost, "/api/explorer", nil)
+	badRec := httptest.NewRecorder()
+	h.ServeHTTP(badRec, badMethod)
+	if badRec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /api/explorer status = %d, want 405", badRec.Code)
+	}
+
+	missingPath := httptest.NewRequest(http.MethodPost, "/api/explorer/audit", strings.NewReader(`{"rpc_url":"https://rpc.onyx.gno.land:443"}`))
+	missingRec := httptest.NewRecorder()
+	h.ServeHTTP(missingRec, missingPath)
+	if missingRec.Code != http.StatusBadRequest {
+		t.Fatalf("POST /api/explorer/audit missing realm_path status = %d, want 400", missingRec.Code)
+	}
+}
+
+func TestHandleAttestPayload(t *testing.T) {
+	h := NewHandler(newTestEngine(), config.Default())
+
+	body, _ := json.Marshal(map[string]any{
+		"realm_path": "gno.land/r/demo/vault",
+		"files": map[string]string{
+			"vault.gno": "package vault\n\nfunc Unsafe() {}\n",
+		},
+		"registry_path": "gno.land/r/fluxen/aegis",
+		"rpc_url":       "https://rpc.onyx.gno.land:443",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/attest/payload", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/attest/payload status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		Attestation  attest.Attestation  `json:"attestation"`
+		GnokeyCmd    string              `json:"gnokey_cmd"`
+		AdenaPayload attest.AdenaPayload `json:"adena_payload"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode /api/attest/payload: %v", err)
+	}
+	if resp.Attestation.RealmPath != "gno.land/r/demo/vault" {
+		t.Fatalf("Attestation.RealmPath = %q, want gno.land/r/demo/vault", resp.Attestation.RealmPath)
+	}
+	if resp.Attestation.FilesScanned != 1 {
+		t.Fatalf("Attestation.FilesScanned = %d, want 1", resp.Attestation.FilesScanned)
+	}
+
+	// Validation & method errors.
+	for _, tc := range []struct {
+		name   string
+		method string
+		body   string
+		want   int
+	}{
+		{"wrong method", http.MethodGet, "", http.StatusMethodNotAllowed},
+		{"missing realm_path", http.MethodPost, `{"files":{"a.gno":"package a"}}`, http.StatusBadRequest},
+		{"empty files", http.MethodPost, `{"realm_path":"gno.land/r/demo/a","files":{}}`, http.StatusBadRequest},
+		{"malformed json", http.MethodPost, `{bad`, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(tc.method, "/api/attest/payload", strings.NewReader(tc.body))
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("status = %d, want %d (body: %s)", w.Code, tc.want, w.Body.String())
+			}
+		})
 	}
 }

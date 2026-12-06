@@ -3,29 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>aegis — Gno.land Static Security Analyzer</title>
+<title>aegis — Gno.land Onyx Security Explorer &amp; Static Analyzer</title>
 <style>
   :root {
-    --bg: #0d1117;
-    --surface: #161b22;
-    --surface-2: #1c2128;
-    --border: #30363d;
-    --border-strong: #484f58;
-    --text: #e6edf3;
-    --text-muted: #8b949e;
+    --bg: #090d12;
+    --surface: #111720;
+    --surface-2: #171f2b;
+    --surface-3: #1e2837;
+    --border: #2a3444;
+    --border-strong: #3d4b61;
+    --text: #eef3f9;
+    --text-muted: #8b9bb0;
     --accent: #58a6ff;
     --accent-bg: rgba(88, 166, 255, 0.14);
     --green: #3fb950;
-    --critical: #f85149;
-    --critical-bg: rgba(248, 81, 73, 0.14);
-    --high: #f0883e;
-    --high-bg: rgba(240, 136, 62, 0.14);
-    --medium: #d29922;
-    --medium-bg: rgba(210, 153, 34, 0.14);
+    --green-bg: rgba(63, 185, 80, 0.14);
+    --teal: #39c5cf;
+    --teal-bg: rgba(57, 197, 207, 0.14);
+    --critical: #ff5c5c;
+    --critical-bg: rgba(255, 92, 92, 0.15);
+    --high: #f28b3c;
+    --high-bg: rgba(242, 139, 60, 0.15);
+    --medium: #e3b341;
+    --medium-bg: rgba(227, 179, 65, 0.15);
     --low: #58a6ff;
     --low-bg: rgba(88, 166, 255, 0.14);
-    --info: #8b949e;
-    --info-bg: rgba(139, 148, 158, 0.14);
+    --info: #8b9bb0;
+    --info-bg: rgba(139, 155, 176, 0.14);
     --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   }
@@ -63,9 +67,9 @@
   }
 
   .brand-mark {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
     background: linear-gradient(135deg, #238636, #1f6feb);
     display: grid;
     place-items: center;
@@ -74,12 +78,13 @@
     font-size: 13px;
     color: #fff;
     letter-spacing: -0.5px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
   }
 
   .brand h1 {
     margin: 0;
     font-size: 16px;
-    font-weight: 600;
+    font-weight: 700;
     font-family: var(--mono);
     letter-spacing: -0.3px;
   }
@@ -87,7 +92,8 @@
   .brand-sub {
     color: var(--text-muted);
     font-size: 12px;
-    margin-left: 4px;
+    font-weight: 400;
+    margin-left: 6px;
   }
 
   .header-controls {
@@ -121,7 +127,7 @@
   }
 
   select {
-    padding: 5px 8px;
+    padding: 6px 8px;
   }
 
   button {
@@ -134,30 +140,40 @@
     font-size: 13px;
     font-weight: 500;
     font-family: inherit;
-    transition: background 0.15s, border-color 0.15s;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
     display: inline-flex;
     align-items: center;
     gap: 6px;
   }
 
   button:hover:not(:disabled) {
-    background: #262c36;
+    background: var(--surface-3);
     border-color: var(--border-strong);
   }
 
   button:disabled {
-    opacity: 0.55;
+    opacity: 0.5;
     cursor: not-allowed;
   }
 
   button.primary {
     background: #238636;
-    border-color: rgba(240, 246, 252, 0.15);
+    border-color: rgba(240, 246, 252, 0.18);
     color: #fff;
   }
 
   button.primary:hover:not(:disabled) {
     background: #2ea043;
+  }
+
+  button.accent-btn {
+    background: #1f6feb;
+    border-color: rgba(240, 246, 252, 0.18);
+    color: #fff;
+  }
+
+  button.accent-btn:hover:not(:disabled) {
+    background: #388bfd;
   }
 
   button.subtle {
@@ -184,14 +200,14 @@
 
   main {
     display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
     gap: 16px;
     padding: 16px 20px 28px;
-    max-width: 1680px;
+    max-width: 1760px;
     margin: 0 auto;
   }
 
-  @media (max-width: 1040px) {
+  @media (max-width: 1100px) {
     main {
       grid-template-columns: 1fr;
     }
@@ -203,7 +219,7 @@
     border-radius: 8px;
     display: flex;
     flex-direction: column;
-    min-height: 620px;
+    min-height: 680px;
     overflow: hidden;
   }
 
@@ -213,6 +229,7 @@
     background: var(--surface-2);
     padding: 0 12px;
     gap: 4px;
+    overflow-x: auto;
   }
 
   .tab {
@@ -221,9 +238,10 @@
     border-radius: 0;
     background: transparent;
     color: var(--text-muted);
-    padding: 10px 14px;
+    padding: 11px 14px;
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   .tab:hover {
@@ -242,6 +260,7 @@
     flex-direction: column;
     gap: 12px;
     flex: 1;
+    min-height: 0;
   }
 
   .hidden {
@@ -268,28 +287,31 @@
     flex-direction: column;
     gap: 4px;
     flex: 1;
-    min-width: 180px;
+    min-width: 160px;
   }
 
   .field label {
-    font-size: 12px;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
     color: var(--text-muted);
+    font-weight: 600;
   }
 
-  .field input[type="text"] {
+  .field input[type="text"], .field select {
     padding: 7px 10px;
     font-family: var(--mono);
-    font-size: 13px;
+    font-size: 12.5px;
     width: 100%;
   }
 
   textarea.code-editor {
     width: 100%;
     flex: 1;
-    min-height: 430px;
+    min-height: 360px;
     padding: 12px;
     font-family: var(--mono);
-    font-size: 13px;
+    font-size: 12.5px;
     line-height: 1.55;
     resize: vertical;
     tab-size: 4;
@@ -321,7 +343,111 @@
     background: var(--accent-bg);
   }
 
-  /* Live fetched file viewer */
+  /* Grade pills */
+  .grade-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 12px;
+    border: 1px solid transparent;
+  }
+
+  .grade-A { background: var(--green-bg); color: var(--green); border-color: rgba(63, 185, 80, 0.35); }
+  .grade-B { background: var(--teal-bg); color: var(--teal); border-color: rgba(57, 197, 207, 0.35); }
+  .grade-C { background: var(--medium-bg); color: var(--medium); border-color: rgba(227, 179, 65, 0.35); }
+  .grade-D { background: var(--high-bg); color: var(--high); border-color: rgba(242, 139, 60, 0.35); }
+  .grade-F { background: var(--critical-bg); color: var(--critical); border-color: rgba(255, 92, 92, 0.4); }
+
+  /* Scoreboard Table */
+  .scoreboard-wrap {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    overflow: auto;
+    max-height: 270px;
+  }
+
+  table.scoreboard {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+
+  table.scoreboard th {
+    position: sticky;
+    top: 0;
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  table.scoreboard td {
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(42, 52, 68, 0.55);
+    font-family: var(--mono);
+    vertical-align: middle;
+  }
+
+  table.scoreboard tbody tr {
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+
+  table.scoreboard tbody tr:hover {
+    background: var(--surface-2);
+  }
+
+  table.scoreboard tbody tr.selected {
+    background: var(--accent-bg);
+  }
+
+  .hash-short {
+    color: var(--text-muted);
+    font-size: 11.5px;
+  }
+
+  .num-cell {
+    text-align: center;
+    font-weight: 600;
+  }
+
+  /* Inline Annotated Source Viewer */
+  .source-viewer-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+    min-height: 260px;
+  }
+
+  .viewer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .viewer-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+
   .file-tabs {
     display: flex;
     gap: 6px;
@@ -346,29 +472,56 @@
 
   .code-viewer {
     flex: 1;
-    min-height: 300px;
-    max-height: 460px;
+    min-height: 260px;
+    max-height: 440px;
     overflow: auto;
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 6px;
     font-family: var(--mono);
     font-size: 12.5px;
-    line-height: 1.5;
+    line-height: 1.55;
   }
 
   .code-line {
     display: flex;
-    padding: 0 10px;
+    padding: 1px 10px;
     white-space: pre;
+    border-left: 3px solid transparent;
   }
 
-  .code-line.highlight {
-    background: rgba(248, 81, 73, 0.2);
+  .code-line.sev-line-critical {
+    background: rgba(255, 92, 92, 0.16);
+    border-left-color: var(--critical);
+  }
+
+  .code-line.sev-line-high {
+    background: rgba(242, 139, 60, 0.15);
+    border-left-color: var(--high);
+  }
+
+  .code-line.sev-line-medium {
+    background: rgba(227, 179, 65, 0.14);
+    border-left-color: var(--medium);
+  }
+
+  .code-line.sev-line-low {
+    background: rgba(88, 166, 255, 0.12);
+    border-left-color: var(--low);
+  }
+
+  .code-line.sev-line-info {
+    background: rgba(139, 155, 176, 0.10);
+    border-left-color: var(--info);
+  }
+
+  .code-line.jump-focus {
+    outline: 1px solid var(--accent);
+    background: rgba(88, 166, 255, 0.22);
   }
 
   .code-ln {
-    width: 42px;
+    width: 44px;
     flex-shrink: 0;
     color: var(--text-muted);
     user-select: none;
@@ -376,12 +529,94 @@
     padding-right: 12px;
   }
 
-  /* Summary bar */
+  .inline-callout {
+    margin: 2px 10px 6px 54px;
+    padding: 7px 10px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--border);
+    background: var(--surface);
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: normal;
+  }
+
+  .inline-callout[data-sev="critical"] { border-left-color: var(--critical); background: rgba(255, 92, 92, 0.08); }
+  .inline-callout[data-sev="high"] { border-left-color: var(--high); background: rgba(242, 139, 60, 0.08); }
+  .inline-callout[data-sev="medium"] { border-left-color: var(--medium); background: rgba(227, 179, 65, 0.08); }
+  .inline-callout[data-sev="low"] { border-left-color: var(--low); background: rgba(88, 166, 255, 0.08); }
+  .inline-callout[data-sev="info"] { border-left-color: var(--info); background: rgba(139, 155, 176, 0.08); }
+
+  .inline-callout-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 3px;
+  }
+
+  .inline-callout-fix {
+    margin-top: 4px;
+    color: var(--green);
+    font-size: 11.5px;
+  }
+
+  /* Right pane: Score banner + summary */
+  .score-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .score-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .score-badge-lg {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 800;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-muted);
+  }
+
+  .score-badge-lg.grade-A { background: var(--green-bg); color: var(--green); border-color: rgba(63, 185, 80, 0.45); }
+  .score-badge-lg.grade-B { background: var(--teal-bg); color: var(--teal); border-color: rgba(57, 197, 207, 0.45); }
+  .score-badge-lg.grade-C { background: var(--medium-bg); color: var(--medium); border-color: rgba(227, 179, 65, 0.45); }
+  .score-badge-lg.grade-D { background: var(--high-bg); color: var(--high); border-color: rgba(242, 139, 60, 0.45); }
+  .score-badge-lg.grade-F { background: var(--critical-bg); color: var(--critical); border-color: rgba(255, 92, 92, 0.5); }
+
+  .score-meta-title {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .score-meta-sub {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
   .summary-bar {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     gap: 8px;
-    padding: 12px 14px;
+    padding: 10px 14px;
     background: var(--surface-2);
     border-bottom: 1px solid var(--border);
   }
@@ -390,22 +625,17 @@
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 8px 10px;
+    padding: 7px 9px;
     cursor: pointer;
-    transition: border-color 0.15s, transform 0.1s;
+    transition: border-color 0.15s;
     text-align: left;
   }
 
-  .stat-card:hover {
-    border-color: var(--border-strong);
-  }
-
-  .stat-card.active {
-    border-color: var(--accent);
-  }
+  .stat-card:hover { border-color: var(--border-strong); }
+  .stat-card.active { border-color: var(--accent); }
 
   .stat-label {
-    font-size: 11px;
+    font-size: 10.5px;
     text-transform: uppercase;
     letter-spacing: 0.5px;
     color: var(--text-muted);
@@ -414,7 +644,7 @@
 
   .stat-value {
     font-family: var(--mono);
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 700;
     margin-top: 2px;
     display: block;
@@ -456,13 +686,14 @@
   }
 
   .results-meta {
-    padding: 8px 14px;
-    font-size: 12px;
+    padding: 7px 14px;
+    font-size: 11.5px;
     color: var(--text-muted);
     border-bottom: 1px solid var(--border);
     display: flex;
     justify-content: space-between;
     gap: 8px;
+    flex-wrap: wrap;
     font-family: var(--mono);
   }
 
@@ -471,9 +702,9 @@
     padding: 10px 12px;
     border-radius: 6px;
     background: var(--critical-bg);
-    border: 1px solid rgba(248, 81, 73, 0.4);
-    color: #ffb4ae;
-    font-size: 13px;
+    border: 1px solid rgba(255, 92, 92, 0.45);
+    color: #ffb8b8;
+    font-size: 12.5px;
     font-family: var(--mono);
     white-space: pre-wrap;
     word-break: break-word;
@@ -492,15 +723,15 @@
     margin: auto;
     text-align: center;
     color: var(--text-muted);
-    padding: 40px 20px;
-    max-width: 360px;
+    padding: 32px 20px;
+    max-width: 380px;
   }
 
   .empty-state strong {
     display: block;
     color: var(--text);
     margin-bottom: 6px;
-    font-size: 15px;
+    font-size: 14.5px;
   }
 
   .finding-card {
@@ -508,14 +739,14 @@
     border: 1px solid var(--border);
     border-left: 3px solid var(--border);
     border-radius: 6px;
-    padding: 11px 13px;
+    padding: 10px 12px;
     cursor: pointer;
     transition: border-color 0.15s, background 0.15s;
   }
 
   .finding-card:hover {
     border-color: var(--border-strong);
-    background: #11161d;
+    background: #10161e;
   }
 
   .finding-card.selected {
@@ -537,7 +768,7 @@
   }
 
   .sev-pill {
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.4px;
@@ -561,7 +792,7 @@
 
   .loc {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--accent);
     margin-left: auto;
   }
@@ -586,7 +817,7 @@
   }
 
   .suggestion {
-    font-size: 12.5px;
+    font-size: 12px;
     color: var(--green);
     background: rgba(63, 185, 80, 0.08);
     border: 1px solid rgba(63, 185, 80, 0.25);
@@ -594,11 +825,11 @@
     padding: 6px 9px;
   }
 
-  /* Rule Catalog Drawer */
-  .drawer-backdrop {
+  /* Drawer & Modal */
+  .drawer-backdrop, .modal-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(1, 4, 9, 0.7);
+    background: rgba(1, 4, 9, 0.74);
     z-index: 40;
   }
 
@@ -613,20 +844,116 @@
     z-index: 50;
     display: flex;
     flex-direction: column;
-    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.5);
+    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.55);
   }
 
-  .drawer-head {
+  .modal {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(680px, 94vw);
+    max-height: 90vh;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    z-index: 55;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+    overflow: hidden;
+  }
+
+  .drawer-head, .modal-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 14px 18px;
     border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
   }
 
-  .drawer-head h2 {
+  .drawer-head h2, .modal-head h2 {
     margin: 0;
     font-size: 15px;
+  }
+
+  .modal-body {
+    padding: 16px 18px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .attest-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  @media (max-width: 600px) {
+    .attest-grid { grid-template-columns: 1fr; }
+  }
+
+  .attest-kv {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+
+  .attest-kv-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+
+  .attest-kv-val {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    word-break: break-all;
+  }
+
+  .cmd-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: #a5d6ff;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  .notice-box {
+    padding: 10px 12px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .notice-box.warn {
+    border-color: rgba(227, 179, 65, 0.45);
+    background: rgba(227, 179, 65, 0.1);
+    color: #f3d27a;
+  }
+
+  .notice-box.ok {
+    border-color: rgba(63, 185, 80, 0.45);
+    background: rgba(63, 185, 80, 0.1);
+    color: #7ee787;
+  }
+
+  .notice-box.err {
+    border-color: rgba(255, 92, 92, 0.45);
+    background: rgba(255, 92, 92, 0.1);
+    color: #ffb8b8;
   }
 
   .drawer-search {
@@ -688,9 +1015,9 @@
 <body>
   <header>
     <div class="brand">
-      <div class="brand-mark">gl</div>
+      <div class="brand-mark">AE</div>
       <div>
-        <h1>aegis <span class="brand-sub">Gno.land Static Security Analyzer</span></h1>
+        <h1>aegis <span class="brand-sub">Onyx Security Explorer &amp; Static Analyzer</span></h1>
       </div>
     </div>
     <div class="header-controls">
@@ -711,38 +1038,124 @@
   </header>
 
   <main>
-    <!-- Left Pane: Input -->
+    <!-- Left Pane: Workbench Tabs & Annotated Source Viewer -->
     <section class="panel">
       <div class="tabs" role="tablist">
-        <button type="button" class="tab active" data-tab="source" role="tab" aria-selected="true">Paste .gno Code</button>
+        <button type="button" class="tab active" data-tab="explorer" role="tab" aria-selected="true">Onyx Explorer</button>
+        <button type="button" class="tab" data-tab="source" role="tab" aria-selected="false">Paste .gno Code</button>
         <button type="button" class="tab" data-tab="realm" role="tab" aria-selected="false">Audit Live Realm</button>
       </div>
 
-      <!-- Tab 1: Paste .gno Code -->
-      <div class="tab-body" id="tab-source">
+      <!-- Tab 1: Onyx Explorer -->
+      <div class="tab-body" id="tab-explorer">
+        <div class="row">
+          <div class="field" style="flex: 1.4;">
+            <label for="explorerRealmInput">Quick-Audit Realm Path</label>
+            <input type="text" id="explorerRealmInput" value="gno.land/r/demo/boards" placeholder="gno.land/r/..." spellcheck="false">
+          </div>
+          <div class="field" style="flex: 1;">
+            <label for="explorerRpcPreset">RPC Network</label>
+            <select id="explorerRpcPreset">
+              <option value="https://rpc.onyx.gno.land:443">Onyx Testnet (rpc.onyx.gno.land)</option>
+              <option value="https://rpc.gno.land:443">Portal Loop (rpc.gno.land)</option>
+              <option value="custom">Custom RPC URL...</option>
+            </select>
+          </div>
+          <div class="field hidden" id="explorerCustomRpcWrap" style="flex: 1.1;">
+            <label for="explorerCustomRpc">Custom RPC URL</label>
+            <input type="text" id="explorerCustomRpc" placeholder="https://rpc.example:443" spellcheck="false">
+          </div>
+        </div>
+
+        <div class="row-between">
+          <div class="chips" id="featuredChips">
+            <span>Featured:</span>
+          </div>
+          <div class="row">
+            <button type="button" id="auditFeaturedBtn">Audit Featured</button>
+            <button type="button" class="primary" id="explorerAuditBtn">Audit &amp; Cache</button>
+          </div>
+        </div>
+
+        <div class="scoreboard-wrap">
+          <table class="scoreboard" aria-label="Onyx Security Scoreboard">
+            <thead>
+              <tr>
+                <th>Realm</th>
+                <th>Grade</th>
+                <th>Score</th>
+                <th class="num-cell">Crit</th>
+                <th class="num-cell">High</th>
+                <th class="num-cell">Med</th>
+                <th>SHA-256</th>
+              </tr>
+            </thead>
+            <tbody id="scoreboardBody">
+              <tr>
+                <td colspan="7" style="text-align:center; color: var(--text-muted); padding: 22px; font-family: var(--sans);">
+                  No realms cached yet. Audit a realm above or click <strong>Audit Featured</strong> to populate the scoreboard.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="source-viewer-section" id="explorerViewerSection">
+          <div class="viewer-header">
+            <span class="viewer-title">Inline Annotated Source Viewer</span>
+            <span class="hash-short" id="explorerViewerMeta">Select an audited realm to inspect line-by-line annotations</span>
+          </div>
+          <div class="file-tabs hidden" id="explorerFileTabs"></div>
+          <div class="code-viewer" id="explorerCodeViewer">
+            <div class="empty-state">
+              <strong>No source loaded</strong>
+              Click any realm row in the scoreboard above to view its annotated <code>.gno</code> source code.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Paste .gno Code -->
+      <div class="tab-body hidden" id="tab-source">
         <div class="row-between">
           <div class="field" style="max-width: 260px;">
             <label for="filenameInput">Filename</label>
             <input type="text" id="filenameInput" value="realm.gno" spellcheck="false">
           </div>
-          <div class="row" style="margin-top: 18px;">
+          <div class="row" style="margin-top: 16px;">
+            <button type="button" id="toggleSourceAnnotBtn" class="subtle">Annotated View</button>
             <button type="button" id="loadExampleBtn">Load Vulnerable Example</button>
             <button type="button" class="primary" id="scanSourceBtn">Scan Source</button>
           </div>
         </div>
         <textarea id="sourceInput" class="code-editor" spellcheck="false" placeholder="Paste Gno.land realm or package code here... (Ctrl/Cmd + Enter to scan)"></textarea>
+        <div id="sourceAnnotWrap" class="source-viewer-section hidden">
+          <div class="viewer-header">
+            <span class="viewer-title">Inline Annotated Source</span>
+            <button type="button" class="subtle" id="backToEditorBtn">Edit Code</button>
+          </div>
+          <div class="code-viewer" id="sourceCodeViewer"></div>
+        </div>
       </div>
 
-      <!-- Tab 2: Audit Live Realm -->
+      <!-- Tab 3: Audit Live Realm -->
       <div class="tab-body hidden" id="tab-realm">
         <div class="row">
-          <div class="field">
+          <div class="field" style="flex: 1.3;">
             <label for="realmPathInput">Realm / Package Path</label>
             <input type="text" id="realmPathInput" value="gno.land/r/demo/boards" placeholder="gno.land/r/demo/boards" spellcheck="false">
           </div>
-          <div class="field">
-            <label for="rpcUrlInput">Tendermint2 RPC URL</label>
-            <input type="text" id="rpcUrlInput" value="https://rpc.gno.land:443" placeholder="https://rpc.gno.land:443" spellcheck="false">
+          <div class="field" style="flex: 1;">
+            <label for="realmRpcPreset">RPC Selector</label>
+            <select id="realmRpcPreset">
+              <option value="https://rpc.onyx.gno.land:443">Onyx Testnet (rpc.onyx.gno.land)</option>
+              <option value="https://rpc.gno.land:443">Portal Loop (rpc.gno.land)</option>
+              <option value="custom">Custom RPC URL...</option>
+            </select>
+          </div>
+          <div class="field hidden" id="realmCustomRpcWrap" style="flex: 1.1;">
+            <label for="rpcUrlInput">Custom Tendermint2 RPC URL</label>
+            <input type="text" id="rpcUrlInput" value="https://rpc.onyx.gno.land:443" placeholder="https://rpc.onyx.gno.land:443" spellcheck="false">
           </div>
         </div>
         <div class="row-between">
@@ -750,24 +1163,38 @@
             <span>Examples:</span>
             <button type="button" class="chip" data-realm="gno.land/r/demo/boards">r/demo/boards</button>
             <button type="button" class="chip" data-realm="gno.land/r/demo/users">r/demo/users</button>
-            <button type="button" class="chip" data-realm="gno.land/r/demo/counter">r/demo/counter</button>
+            <button type="button" class="chip" data-realm="gno.land/r/demo/grc20factory">r/demo/grc20factory</button>
           </div>
           <button type="button" class="primary" id="scanRealmBtn">Fetch &amp; Audit Realm</button>
         </div>
 
-        <div id="fetchedFilesWrap" class="hidden" style="display:flex; flex-direction:column; gap:8px; flex:1;">
+        <div id="fetchedFilesWrap" class="source-viewer-section hidden">
           <div class="file-tabs" id="fileTabs"></div>
           <div class="code-viewer" id="codeViewer"></div>
         </div>
         <div id="realmEmptyHint" class="empty-state">
           <strong>Live Read-Only Realm Audit</strong>
-          Fetches all <code>.gno</code> files via Tendermint2 <code>vm/qfile</code> ABCI queries and runs aegis locally.
+          Fetches all <code>.gno</code> files via Tendermint2 <code>vm/qfile</code> ABCI queries and renders inline security annotations.
         </div>
       </div>
     </section>
 
-    <!-- Right Pane: Results -->
+    <!-- Right Pane: Security Score, Attestation Trigger & Findings -->
     <section class="panel">
+      <div class="score-banner">
+        <div class="score-left">
+          <div class="score-badge-lg" id="scoreGradeBadge">—</div>
+          <div>
+            <div class="score-meta-title" id="scoreNumericLabel">Score: — / 100</div>
+            <div class="score-meta-sub" id="scoreHashLabel">SHA-256: —</div>
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" class="accent-btn" id="openAttestBtn" disabled>Attest On-Chain</button>
+          <button type="button" id="downloadJsonBtn" disabled>Download JSON</button>
+        </div>
+      </div>
+
       <div class="summary-bar" id="summaryBar">
         <button type="button" class="stat-card" data-sev-card="critical">
           <span class="stat-label">Critical</span>
@@ -800,7 +1227,6 @@
           <button type="button" class="filter-btn" data-filter="low">Low</button>
           <button type="button" class="filter-btn" data-filter="info">Info</button>
         </div>
-        <button type="button" id="downloadJsonBtn" disabled>Download JSON</button>
       </div>
 
       <div class="results-meta" id="resultsMeta">
@@ -812,12 +1238,53 @@
 
       <div class="findings-list" id="findingsList">
         <div class="empty-state">
-          <strong>Ready to analyze</strong>
-          Paste a <code>.gno</code> realm or audit a live Gno.land realm to inspect security findings.
+          <strong>Ready to audit</strong>
+          Select a realm in the Onyx Explorer, paste <code>.gno</code> source code, or audit a live realm to inspect findings and publish on-chain attestations.
         </div>
       </div>
     </section>
   </main>
+
+  <!-- On-Chain Attestation Modal -->
+  <div id="attestBackdrop" class="modal-backdrop hidden"></div>
+  <section id="attestModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="On-Chain Security Attestation">
+    <div class="modal-head">
+      <h2>On-Chain Security Attestation</h2>
+      <button type="button" class="subtle" id="closeAttestBtn">Close</button>
+    </div>
+    <div class="modal-body">
+      <div class="attest-grid">
+        <div class="attest-kv">
+          <div class="attest-kv-label">Realm Path</div>
+          <div class="attest-kv-val" id="attestRealmVal">—</div>
+        </div>
+        <div class="attest-kv">
+          <div class="attest-kv-label">Score &amp; Grade</div>
+          <div class="attest-kv-val" id="attestScoreVal">—</div>
+        </div>
+        <div class="attest-kv" style="grid-column: 1 / -1;">
+          <div class="attest-kv-label">Deterministic SHA-256 Source Hash</div>
+          <div class="attest-kv-val" id="attestHashVal">—</div>
+        </div>
+        <div class="attest-kv" style="grid-column: 1 / -1;">
+          <div class="attest-kv-label">Registry Realm</div>
+          <div class="attest-kv-val" id="attestRegistryVal">gno.land/r/fluxen/aegis</div>
+        </div>
+      </div>
+
+      <div class="row">
+        <button type="button" class="primary" id="publishAdenaBtn">Publish with Adena</button>
+        <button type="button" id="copyGnokeyBtn">Copy gnokey Command</button>
+      </div>
+
+      <div id="adenaNotice" class="notice-box hidden"></div>
+
+      <div>
+        <div class="attest-kv-label" style="margin-bottom: 6px;">Terminal Publishing (gnokey)</div>
+        <div class="cmd-box" id="gnokeyCmdBox">—</div>
+      </div>
+    </div>
+  </section>
 
   <!-- Rule Catalog Drawer -->
   <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
@@ -884,15 +1351,27 @@ func Render(path string) string {
 }
 `;
 
+  const SEV_RANK = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
+
   const state = {
-    activeTab: "source",
+    activeTab: "explorer",
     rules: [],
+    explorerRealms: [],
+    featuredRealms: [],
+    registryPath: "gno.land/r/fluxen/aegis",
+    selectedRealmPath: "",
     lastPayload: null,
     lastResult: null,
-    fetchedFiles: {},
+    lastScore: null,
+    lastSourceHash: "",
+    lastAttestation: null,
+    lastGnokeyCmd: "",
+    lastAdenaPayload: null,
+    activeFiles: {},
     activeFile: "",
     activeFilter: "all",
     selectedIndex: -1,
+    sourceAnnotMode: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -903,6 +1382,17 @@ func Render(path string) string {
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function shortHash(hash) {
+    if (!hash) return "—";
+    return hash.length > 12 ? hash.slice(0, 12) + "…" : hash;
+  }
+
+  function gradeClass(grade) {
+    const g = String(grade || "").toUpperCase();
+    if (["A", "B", "C", "D", "F"].includes(g)) return "grade-" + g;
+    return "";
   }
 
   function showError(msg) {
@@ -916,6 +1406,14 @@ func Render(path string) string {
     el.classList.remove("hidden");
   }
 
+  function getSelectedRPC(presetId, customInputId) {
+    const preset = $(presetId).value;
+    if (preset === "custom") {
+      return $(customInputId).value.trim() || "https://rpc.onyx.gno.land:443";
+    }
+    return preset;
+  }
+
   function switchTab(tab) {
     state.activeTab = tab;
     document.querySelectorAll(".tab").forEach((btn) => {
@@ -923,6 +1421,7 @@ func Render(path string) string {
       btn.classList.toggle("active", isActive);
       btn.setAttribute("aria-selected", String(isActive));
     });
+    $("tab-explorer").classList.toggle("hidden", tab !== "explorer");
     $("tab-source").classList.toggle("hidden", tab !== "source");
     $("tab-realm").classList.toggle("hidden", tab !== "realm");
   }
@@ -938,7 +1437,23 @@ func Render(path string) string {
     renderFindings();
   }
 
-  function updateSummary(result) {
+  function computeFallbackScore(findings) {
+    const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    for (const f of findings || []) {
+      const s = String(f.severity || "").toLowerCase();
+      if (s in counts) counts[s]++;
+    }
+    const penalty = counts.critical * 25 + counts.high * 12 + counts.medium * 5 + counts.low * 2;
+    const score = Math.max(0, 100 - penalty);
+    let grade = "F";
+    if (score >= 90) grade = "A";
+    else if (score >= 75) grade = "B";
+    else if (score >= 60) grade = "C";
+    else if (score >= 40) grade = "D";
+    return { score, grade, ...counts, total: (findings || []).length };
+  }
+
+  function updateSummary(result, scoreObj, sourceHash) {
     const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
     const findings = (result && result.findings) || [];
     for (const f of findings) {
@@ -951,13 +1466,135 @@ func Render(path string) string {
     $("metaTarget").textContent = "Target: " + ((result && result.target) || "—");
     $("metaFiles").textContent = "Files scanned: " + ((result && result.files_scanned) || 0);
     $("downloadJsonBtn").disabled = !result;
+    $("openAttestBtn").disabled = !result;
+
+    const badge = $("scoreGradeBadge");
+    badge.className = "score-badge-lg";
+    if (!result) {
+      badge.textContent = "—";
+      $("scoreNumericLabel").textContent = "Score: — / 100";
+      $("scoreHashLabel").textContent = "SHA-256: —";
+      return;
+    }
+
+    const effectiveScore = (scoreObj && typeof scoreObj.score === "number" && scoreObj.grade)
+      ? scoreObj
+      : computeFallbackScore(findings);
+
+    badge.textContent = effectiveScore.grade || "—";
+    if (gradeClass(effectiveScore.grade)) {
+      badge.classList.add(gradeClass(effectiveScore.grade));
+    }
+    $("scoreNumericLabel").textContent = `Score: ${effectiveScore.score} / 100`;
+    $("scoreHashLabel").textContent = `SHA-256: ${shortHash(sourceHash)}`;
+  }
+
+  // Group findings for a specific file by 1-based line number.
+  function findingsByLine(filename) {
+    const byLine = new Map();
+    const all = (state.lastResult && state.lastResult.findings) || [];
+    for (const f of all) {
+      if (f.file && filename && f.file !== filename && !f.file.endsWith("/" + filename)) {
+        continue;
+      }
+      const ln = Number(f.line) || 1;
+      if (!byLine.has(ln)) byLine.set(ln, []);
+      byLine.get(ln).push(f);
+    }
+    return byLine;
+  }
+
+  function countFindingsForFile(filename) {
+    const all = (state.lastResult && state.lastResult.findings) || [];
+    let n = 0;
+    for (const f of all) {
+      if (f.file === filename || (f.file && f.file.endsWith("/" + filename))) n++;
+    }
+    return n;
+  }
+
+  function renderAnnotatedCode(viewerEl, filename, content, focusLine = 0) {
+    const lines = String(content || "").split("\n");
+    const byLine = findingsByLine(filename);
+    const parts = [];
+
+    for (let i = 0; i < lines.length; i++) {
+      const ln = i + 1;
+      const lineFindings = byLine.get(ln) || [];
+      let worstSev = "";
+      let worstRank = 0;
+      for (const f of lineFindings) {
+        const s = String(f.severity || "info").toLowerCase();
+        const r = SEV_RANK[s] || 0;
+        if (r > worstRank) {
+          worstRank = r;
+          worstSev = s;
+        }
+      }
+      const classes = ["code-line"];
+      if (worstSev) classes.push("sev-line-" + worstSev);
+      if (ln === focusLine) classes.push("jump-focus");
+
+      parts.push(
+        `<div class="${classes.join(" ")}" data-line="${ln}"><span class="code-ln">${ln}</span><span>${esc(lines[i])}</span></div>`
+      );
+
+      for (const f of lineFindings) {
+        const sev = esc(String(f.severity || "info").toLowerCase());
+        parts.push(
+          `<div class="inline-callout" data-sev="${sev}">` +
+            `<div class="inline-callout-head">` +
+              `<span class="sev-pill ${sev}">${sev}</span>` +
+              `<span class="rule-id">${esc(f.rule_id)}</span>` +
+              `<span style="color: var(--text-muted);">${esc(f.title)}</span>` +
+            `</div>` +
+            `<div>${esc(f.message)}</div>` +
+            (f.suggestion ? `<div class="inline-callout-fix"><strong>Fix:</strong> ${esc(f.suggestion)}</div>` : "") +
+          `</div>`
+        );
+      }
+    }
+
+    viewerEl.innerHTML = parts.join("");
+
+    if (focusLine > 0) {
+      const target = viewerEl.querySelector(`.code-line[data-line="${focusLine}"]`);
+      if (target) target.scrollIntoView({ block: "center" });
+    }
+  }
+
+  function renderFileViewer(tabsEl, viewerEl, filesMap, filename, focusLine = 0) {
+    const names = Object.keys(filesMap || {}).sort();
+    if (names.length === 0) {
+      tabsEl.classList.add("hidden");
+      viewerEl.innerHTML = `<div class="empty-state"><strong>No source files available</strong></div>`;
+      return;
+    }
+
+    const active = (filename && filesMap[filename] !== undefined) ? filename : names[0];
+    state.activeFile = active;
+
+    tabsEl.classList.remove("hidden");
+    tabsEl.innerHTML = names.map((name) => {
+      const cnt = countFindingsForFile(name);
+      const badge = cnt > 0 ? ` <span class="badge-count">${cnt}</span>` : "";
+      return `<button type="button" class="file-tab${name === active ? " active" : ""}" data-file="${esc(name)}">${esc(name)}${badge}</button>`;
+    }).join("");
+
+    tabsEl.querySelectorAll(".file-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        renderFileViewer(tabsEl, viewerEl, filesMap, btn.dataset.file, 0);
+      });
+    });
+
+    renderAnnotatedCode(viewerEl, active, filesMap[active], focusLine);
   }
 
   function renderFindings() {
     const list = $("findingsList");
     const result = state.lastResult;
     if (!result) {
-      list.innerHTML = `<div class="empty-state"><strong>Ready to analyze</strong>Paste a <code>.gno</code> realm or audit a live Gno.land realm to inspect security findings.</div>`;
+      list.innerHTML = `<div class="empty-state"><strong>Ready to audit</strong>Select a realm in the Onyx Explorer, paste <code>.gno</code> source code, or audit a live realm to inspect findings.</div>`;
       return;
     }
 
@@ -972,7 +1609,7 @@ func Render(path string) string {
       : allFindings.filter((f) => String(f.severity).toLowerCase() === state.activeFilter);
 
     if (allFindings.length === 0) {
-      list.innerHTML = `<div class="empty-state"><strong>No findings</strong>No issues reported at or above <code>${esc($("minSeverity").value)}</code> severity.</div>`;
+      list.innerHTML = `<div class="empty-state"><strong>No findings</strong>No security issues reported at or above <code>${esc($("minSeverity").value)}</code> severity.</div>`;
       return;
     }
 
@@ -989,7 +1626,7 @@ func Render(path string) string {
           <div class="finding-head">
             <span class="sev-pill ${sev}">${sev}</span>
             <span class="rule-id">${esc(f.rule_id)}</span>
-            <span style="color: var(--text-muted); font-size: 12.5px;">${esc(f.title)}</span>
+            <span style="color: var(--text-muted); font-size: 12px;">${esc(f.title)}</span>
             <span class="loc">${esc(loc)}</span>
           </div>
           <p class="finding-msg">${esc(f.message)}</p>
@@ -1011,13 +1648,33 @@ func Render(path string) string {
     });
   }
 
+  function findMatchingFileKey(filesMap, filePath) {
+    if (!filesMap || !filePath) return "";
+    if (filesMap[filePath] !== undefined) return filePath;
+    for (const k of Object.keys(filesMap)) {
+      if (filePath.endsWith("/" + k) || k.endsWith("/" + filePath)) return k;
+    }
+    return Object.keys(filesMap).sort()[0] || "";
+  }
+
   function jumpToFinding(finding) {
     const line = Number(finding.line) || 1;
-    if (state.activeTab === "realm" && finding.file && state.fetchedFiles[finding.file] !== undefined) {
-      renderFetchedFile(finding.file, line);
+    if (state.activeTab === "explorer") {
+      const key = findMatchingFileKey(state.activeFiles, finding.file);
+      if (key) renderFileViewer($("explorerFileTabs"), $("explorerCodeViewer"), state.activeFiles, key, line);
+      return;
+    }
+    if (state.activeTab === "realm") {
+      const key = findMatchingFileKey(state.activeFiles, finding.file);
+      if (key) renderFileViewer($("fileTabs"), $("codeViewer"), state.activeFiles, key, line);
       return;
     }
     if (state.activeTab === "source") {
+      if (state.sourceAnnotMode) {
+        const fname = $("filenameInput").value.trim() || "realm.gno";
+        renderAnnotatedCode($("sourceCodeViewer"), fname, $("sourceInput").value, line);
+        return;
+      }
       const ta = $("sourceInput");
       const lines = ta.value.split("\n");
       let offset = 0;
@@ -1027,46 +1684,203 @@ func Render(path string) string {
       const endOffset = offset + (lines[line - 1] ? lines[line - 1].length : 0);
       ta.focus();
       ta.setSelectionRange(offset, endOffset);
-      const lineHeight = 20;
-      ta.scrollTop = Math.max(0, (line - 4) * lineHeight);
+      ta.scrollTop = Math.max(0, (line - 4) * 20);
     }
   }
 
-  function renderFetchedFile(filename, highlightLine = 0) {
-    state.activeFile = filename;
-    const names = Object.keys(state.fetchedFiles).sort();
-    const wrap = $("fetchedFilesWrap");
-    const hint = $("realmEmptyHint");
+  function applyAuditState(opts) {
+    state.lastPayload = opts.payload;
+    state.lastResult = opts.result;
+    state.lastScore = opts.score || null;
+    state.lastSourceHash = opts.sourceHash || "";
+    state.lastAttestation = opts.attestation || null;
+    state.lastGnokeyCmd = opts.gnokeyCmd || "";
+    state.lastAdenaPayload = opts.adenaPayload || null;
+    state.activeFiles = opts.files || {};
+    state.selectedIndex = -1;
+    updateSummary(state.lastResult, state.lastScore, state.lastSourceHash);
+    renderFindings();
+  }
 
-    if (names.length === 0) {
-      wrap.classList.add("hidden");
-      hint.classList.remove("hidden");
+  // ---- Onyx Explorer ----
+  function renderFeaturedChips() {
+    const wrap = $("featuredChips");
+    const items = state.featuredRealms || [];
+    wrap.innerHTML = `<span>Featured:</span>` + items.map((r) => {
+      const short = r.replace(/^gno\.land\//, "");
+      return `<button type="button" class="chip" data-featured="${esc(r)}">${esc(short)}</button>`;
+    }).join("");
+
+    wrap.querySelectorAll(".chip[data-featured]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("explorerRealmInput").value = btn.dataset.featured;
+        auditExplorerRealm(btn.dataset.featured);
+      });
+    });
+  }
+
+  function renderScoreboard() {
+    const tbody = $("scoreboardBody");
+    const realms = state.explorerRealms || [];
+    if (realms.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color: var(--text-muted); padding: 22px; font-family: var(--sans);">No realms cached yet. Audit a realm above or click <strong>Audit Featured</strong> to populate the scoreboard.</td></tr>`;
       return;
     }
 
-    wrap.classList.remove("hidden");
-    hint.classList.add("hidden");
-
-    $("fileTabs").innerHTML = names.map((name) => `
-      <button type="button" class="file-tab${name === filename ? " active" : ""}" data-file="${esc(name)}">${esc(name)}</button>
-    `).join("");
-
-    $("fileTabs").querySelectorAll(".file-tab").forEach((btn) => {
-      btn.addEventListener("click", () => renderFetchedFile(btn.dataset.file, 0));
-    });
-
-    const content = state.fetchedFiles[filename] || "";
-    const lines = content.split("\n");
-    const viewer = $("codeViewer");
-    viewer.innerHTML = lines.map((text, i) => {
-      const ln = i + 1;
-      const cls = ln === highlightLine ? "code-line highlight" : "code-line";
-      return `<div class="${cls}" data-line="${ln}"><span class="code-ln">${ln}</span><span>${esc(text)}</span></div>`;
+    tbody.innerHTML = realms.map((r) => {
+      const sc = r.score || computeFallbackScore(r.findings);
+      const selected = r.realm_path === state.selectedRealmPath ? " selected" : "";
+      const gCls = gradeClass(sc.grade);
+      return `
+        <tr class="${selected}" data-realm-row="${esc(r.realm_path)}">
+          <td style="color: var(--accent);">${esc(r.realm_path)}</td>
+          <td><span class="grade-pill ${gCls}">${esc(sc.grade || "—")}</span></td>
+          <td><strong>${esc(sc.score)}</strong></td>
+          <td class="num-cell sev-critical">${esc(sc.critical || 0)}</td>
+          <td class="num-cell sev-high">${esc(sc.high || 0)}</td>
+          <td class="num-cell sev-medium">${esc(sc.medium || 0)}</td>
+          <td class="hash-short" title="${esc(r.source_hash || "")}">${esc(shortHash(r.source_hash))}</td>
+        </tr>
+      `;
     }).join("");
 
-    if (highlightLine > 0) {
-      const target = viewer.querySelector(`.code-line[data-line="${highlightLine}"]`);
-      if (target) target.scrollIntoView({ block: "center" });
+    tbody.querySelectorAll("tr[data-realm-row]").forEach((row) => {
+      row.addEventListener("click", () => {
+        const path = row.dataset.realmRow;
+        const found = state.explorerRealms.find((x) => x.realm_path === path);
+        if (found) selectExplorerRealm(found);
+      });
+    });
+  }
+
+  async function selectExplorerRealm(summary, extraAttest = null) {
+    state.selectedRealmPath = summary.realm_path;
+    renderScoreboard();
+
+    const result = {
+      target: summary.realm_path,
+      files_scanned: summary.files_scanned || Object.keys(summary.files || {}).length,
+      findings: summary.findings || [],
+    };
+
+    applyAuditState({
+      payload: extraAttest || summary,
+      result,
+      score: summary.score,
+      sourceHash: summary.source_hash,
+      attestation: extraAttest ? extraAttest.attestation : null,
+      gnokeyCmd: extraAttest ? extraAttest.gnokey_cmd : "",
+      adenaPayload: extraAttest ? extraAttest.adena_payload : null,
+      files: summary.files || {},
+    });
+
+    $("explorerViewerMeta").textContent = `${summary.realm_path} · ${summary.files_scanned || 0} file(s)`;
+    const firstFile = Object.keys(summary.files || {}).sort()[0] || "";
+    renderFileViewer($("explorerFileTabs"), $("explorerCodeViewer"), summary.files || {}, firstFile, 0);
+  }
+
+  async function loadExplorer() {
+    try {
+      const resp = await fetch("/api/explorer");
+      if (!resp.ok) return;
+      const data = await resp.json();
+      state.explorerRealms = Array.isArray(data.realms) ? data.realms : [];
+      state.featuredRealms = Array.isArray(data.featured) ? data.featured : [];
+      if (data.registry_path) state.registryPath = data.registry_path;
+      renderFeaturedChips();
+      renderScoreboard();
+    } catch (_) {
+      // Ignore init errors
+    }
+  }
+
+  async function auditExplorerRealm(realmPathOverride) {
+    const btn = $("explorerAuditBtn");
+    const realmPath = (realmPathOverride || $("explorerRealmInput").value).trim();
+    if (!realmPath) {
+      showError("Please enter a realm path (e.g. gno.land/r/demo/boards)");
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "Auditing...";
+    showError("");
+
+    try {
+      const resp = await fetch("/api/explorer/audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          realm_path: realmPath,
+          rpc_url: getSelectedRPC("explorerRpcPreset", "explorerCustomRpc"),
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+      await loadExplorer();
+      selectExplorerRealm(data, data);
+    } catch (err) {
+      showError(err.message || String(err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Audit & Cache";
+    }
+  }
+
+  async function auditAllFeatured() {
+    const btn = $("auditFeaturedBtn");
+    const targets = state.featuredRealms || [];
+    if (targets.length === 0) return;
+
+    btn.disabled = true;
+    btn.textContent = "Auditing...";
+    showError("");
+
+    const rpc = getSelectedRPC("explorerRpcPreset", "explorerCustomRpc");
+    let lastSuccess = null;
+    const errors = [];
+
+    for (const realmPath of targets) {
+      try {
+        const resp = await fetch("/api/explorer/audit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ realm_path: realmPath, rpc_url: rpc }),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+          lastSuccess = data;
+        } else {
+          errors.push(`${realmPath}: ${data.error || resp.status}`);
+        }
+      } catch (err) {
+        errors.push(`${realmPath}: ${err.message || err}`);
+      }
+    }
+
+    await loadExplorer();
+    if (lastSuccess) {
+      selectExplorerRealm(lastSuccess, lastSuccess);
+    }
+    if (errors.length > 0 && !lastSuccess) {
+      showError(errors.join("\n"));
+    }
+
+    btn.disabled = false;
+    btn.textContent = "Audit Featured";
+  }
+
+  // ---- Paste .gno Code ----
+  function setSourceAnnotMode(enabled) {
+    state.sourceAnnotMode = enabled;
+    $("sourceInput").classList.toggle("hidden", enabled);
+    $("sourceAnnotWrap").classList.toggle("hidden", !enabled);
+    $("toggleSourceAnnotBtn").textContent = enabled ? "Edit Code" : "Annotated View";
+    if (enabled) {
+      const fname = $("filenameInput").value.trim() || "realm.gno";
+      renderAnnotatedCode($("sourceCodeViewer"), fname, $("sourceInput").value, 0);
     }
   }
 
@@ -1075,15 +1889,16 @@ func Render(path string) string {
     btn.disabled = true;
     btn.textContent = "Scanning...";
     showError("");
-    state.selectedIndex = -1;
 
     try {
+      const filename = $("filenameInput").value.trim() || "realm.gno";
+      const source = $("sourceInput").value;
       const resp = await fetch("/api/scan/source", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          filename: $("filenameInput").value.trim() || "realm.gno",
-          source: $("sourceInput").value,
+          filename,
+          source,
           min_severity: $("minSeverity").value,
         }),
       });
@@ -1091,10 +1906,19 @@ func Render(path string) string {
       if (!resp.ok) {
         throw new Error(data.error || `HTTP ${resp.status}`);
       }
-      state.lastPayload = data;
-      state.lastResult = data;
-      updateSummary(data);
-      renderFindings();
+      applyAuditState({
+        payload: data,
+        result: data,
+        score: data.score,
+        sourceHash: data.source_hash,
+        attestation: data.attestation,
+        gnokeyCmd: data.gnokey_cmd,
+        adenaPayload: data.adena_payload,
+        files: { [filename]: source },
+      });
+      if (state.sourceAnnotMode) {
+        renderAnnotatedCode($("sourceCodeViewer"), filename, source, 0);
+      }
     } catch (err) {
       showError(err.message || String(err));
     } finally {
@@ -1103,12 +1927,12 @@ func Render(path string) string {
     }
   }
 
+  // ---- Audit Live Realm ----
   async function scanRealm() {
     const btn = $("scanRealmBtn");
     btn.disabled = true;
     btn.textContent = "Fetching...";
     showError("");
-    state.selectedIndex = -1;
 
     try {
       const resp = await fetch("/api/scan/realm", {
@@ -1116,7 +1940,7 @@ func Render(path string) string {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           realm_path: $("realmPathInput").value.trim(),
-          rpc_url: $("rpcUrlInput").value.trim(),
+          rpc_url: getSelectedRPC("realmRpcPreset", "rpcUrlInput"),
           min_severity: $("minSeverity").value,
         }),
       });
@@ -1124,13 +1948,26 @@ func Render(path string) string {
       if (!resp.ok) {
         throw new Error(data.error || `HTTP ${resp.status}`);
       }
-      state.lastPayload = data;
-      state.lastResult = data.result;
-      state.fetchedFiles = data.files || {};
-      const firstFile = Object.keys(state.fetchedFiles).sort()[0] || "";
-      renderFetchedFile(firstFile, 0);
-      updateSummary(data.result);
-      renderFindings();
+      applyAuditState({
+        payload: data,
+        result: data.result,
+        score: data.score,
+        sourceHash: data.source_hash,
+        attestation: data.attestation,
+        gnokeyCmd: data.gnokey_cmd,
+        adenaPayload: data.adena_payload,
+        files: data.files || {},
+      });
+
+      const names = Object.keys(state.activeFiles).sort();
+      if (names.length > 0) {
+        $("fetchedFilesWrap").classList.remove("hidden");
+        $("realmEmptyHint").classList.add("hidden");
+        renderFileViewer($("fileTabs"), $("codeViewer"), state.activeFiles, names[0], 0);
+      } else {
+        $("fetchedFilesWrap").classList.add("hidden");
+        $("realmEmptyHint").classList.remove("hidden");
+      }
     } catch (err) {
       showError(err.message || String(err));
     } finally {
@@ -1139,6 +1976,133 @@ func Render(path string) string {
     }
   }
 
+  // ---- On-Chain Attestation Modal ----
+  function showAdenaNotice(msg, kind = "") {
+    const el = $("adenaNotice");
+    if (!msg) {
+      el.classList.add("hidden");
+      el.textContent = "";
+      el.className = "notice-box hidden";
+      return;
+    }
+    el.textContent = msg;
+    el.className = "notice-box" + (kind ? " " + kind : "");
+  }
+
+  async function ensureAttestPayload() {
+    if (state.lastAttestation && (state.lastGnokeyCmd || state.lastAdenaPayload)) {
+      return;
+    }
+    if (!state.lastResult || Object.keys(state.activeFiles).length === 0) return;
+
+    try {
+      const resp = await fetch("/api/attest/payload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          realm_path: state.lastResult.target || "realm.gno",
+          files: state.activeFiles,
+          registry_path: state.registryPath,
+          rpc_url: getSelectedRPC("explorerRpcPreset", "explorerCustomRpc"),
+        }),
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      state.lastAttestation = data.attestation || state.lastAttestation;
+      state.lastGnokeyCmd = data.gnokey_cmd || state.lastGnokeyCmd;
+      state.lastAdenaPayload = data.adena_payload || state.lastAdenaPayload;
+      if (data.attestation && data.attestation.source_hash) {
+        state.lastSourceHash = data.attestation.source_hash;
+      }
+    } catch (_) {
+      // Keep best available state
+    }
+  }
+
+  async function openAttestModal() {
+    if (!state.lastResult) return;
+    showAdenaNotice("");
+    await ensureAttestPayload();
+
+    const target = state.lastResult.target || "—";
+    const sc = state.lastScore || computeFallbackScore(state.lastResult.findings);
+    const hash = state.lastSourceHash || (state.lastAttestation && state.lastAttestation.source_hash) || "—";
+    const reg = (state.lastAdenaPayload && state.lastAdenaPayload.registry_path) || state.registryPath;
+
+    $("attestRealmVal").textContent = target;
+    $("attestScoreVal").innerHTML =
+      `<span class="grade-pill ${gradeClass(sc.grade)}">${esc(sc.grade)}</span> ` +
+      `<strong>${esc(sc.score)} / 100</strong> ` +
+      `<span style="color:var(--text-muted);">(C:${esc(sc.critical || 0)} H:${esc(sc.high || 0)} M:${esc(sc.medium || 0)} L:${esc(sc.low || 0)})</span>`;
+    $("attestHashVal").textContent = hash;
+    $("attestRegistryVal").textContent = reg;
+    $("gnokeyCmdBox").textContent = state.lastGnokeyCmd || "gnokey maketx call ... (attestation command unavailable)";
+
+    $("attestBackdrop").classList.remove("hidden");
+    $("attestModal").classList.remove("hidden");
+  }
+
+  function closeAttestModal() {
+    $("attestBackdrop").classList.add("hidden");
+    $("attestModal").classList.add("hidden");
+  }
+
+  async function publishWithAdena() {
+    if (typeof window.adena === "undefined" || !window.adena) {
+      showAdenaNotice(
+        "Adena wallet extension was not detected in this browser. Install Adena or use the 'Copy gnokey Command' button below to publish this attestation from your terminal.",
+        "warn"
+      );
+      return;
+    }
+
+    const btn = $("publishAdenaBtn");
+    btn.disabled = true;
+    btn.textContent = "Signing...";
+    showAdenaNotice("Requesting connection and signature from Adena wallet...");
+
+    try {
+      await window.adena.AddEstablish("Aegis");
+      const payload = state.lastAdenaPayload || {};
+      const txResp = await window.adena.DoContract(payload);
+      if (txResp && (txResp.status === "failure" || txResp.code >= 4000)) {
+        showAdenaNotice("Adena rejected or failed transaction: " + (txResp.message || JSON.stringify(txResp)), "err");
+      } else {
+        const hash = txResp && txResp.data && txResp.data.hash ? ` (tx: ${txResp.data.hash})` : "";
+        showAdenaNotice("Attestation broadcast via Adena!" + hash, "ok");
+      }
+    } catch (err) {
+      showAdenaNotice("Adena signing error: " + (err.message || String(err)), "err");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Publish with Adena";
+    }
+  }
+
+  async function copyGnokeyCommand() {
+    const cmd = $("gnokeyCmdBox").textContent;
+    if (!cmd || cmd === "—") return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(cmd);
+      } else {
+        const tmp = document.createElement("textarea");
+        tmp.value = cmd;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand("copy");
+        tmp.remove();
+      }
+      const btn = $("copyGnokeyBtn");
+      const orig = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => { btn.textContent = orig; }, 1600);
+    } catch (err) {
+      showAdenaNotice("Could not copy automatically: " + (err.message || err), "warn");
+    }
+  }
+
+  // ---- Rule Catalog Drawer ----
   function renderRules(query = "") {
     const q = query.trim().toLowerCase();
     const filtered = !q
@@ -1203,7 +2167,7 @@ func Render(path string) string {
     URL.revokeObjectURL(url);
   }
 
-  // Event bindings
+  // ---- Event Bindings ----
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
@@ -1225,15 +2189,44 @@ func Render(path string) string {
     });
   });
 
+  $("explorerRpcPreset").addEventListener("change", (e) => {
+    $("explorerCustomRpcWrap").classList.toggle("hidden", e.target.value !== "custom");
+  });
+
+  $("realmRpcPreset").addEventListener("change", (e) => {
+    $("realmCustomRpcWrap").classList.toggle("hidden", e.target.value !== "custom");
+  });
+
+  $("explorerAuditBtn").addEventListener("click", () => auditExplorerRealm());
+  $("auditFeaturedBtn").addEventListener("click", auditAllFeatured);
+
+  $("explorerRealmInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      auditExplorerRealm();
+    }
+  });
+
   $("loadExampleBtn").addEventListener("click", () => {
     $("filenameInput").value = "r/demo/vault/vault.gno";
     $("sourceInput").value = VULNERABLE_EXAMPLE;
+    setSourceAnnotMode(false);
     scanSource();
   });
+
+  $("toggleSourceAnnotBtn").addEventListener("click", () => setSourceAnnotMode(!state.sourceAnnotMode));
+  $("backToEditorBtn").addEventListener("click", () => setSourceAnnotMode(false));
 
   $("scanSourceBtn").addEventListener("click", scanSource);
   $("scanRealmBtn").addEventListener("click", scanRealm);
   $("downloadJsonBtn").addEventListener("click", downloadJSON);
+
+  $("openAttestBtn").addEventListener("click", openAttestModal);
+  $("closeAttestBtn").addEventListener("click", closeAttestModal);
+  $("attestBackdrop").addEventListener("click", closeAttestModal);
+  $("publishAdenaBtn").addEventListener("click", publishWithAdena);
+  $("copyGnokeyBtn").addEventListener("click", copyGnokeyCommand);
+
   $("openRulesBtn").addEventListener("click", () => setDrawerOpen(true));
   $("closeRulesBtn").addEventListener("click", () => setDrawerOpen(false));
   $("drawerBackdrop").addEventListener("click", () => setDrawerOpen(false));
@@ -1256,10 +2249,14 @@ func Render(path string) string {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") setDrawerOpen(false);
+    if (e.key === "Escape") {
+      setDrawerOpen(false);
+      closeAttestModal();
+    }
   });
 
   loadRules();
+  loadExplorer();
 })();
 </script>
 </body>

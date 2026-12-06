@@ -195,6 +195,113 @@ func Increment() {
 			t.Fatalf("expected 0 findings for pure package p/, got %d: %+v", len(findings), findings)
 		}
 	})
+
+	t.Run("safe_multifile_sibling_auth_helper", func(t *testing.T) {
+		eng := analyzer.NewEngine([]analyzer.Rule{&gno001Rule{}})
+		res := eng.AnalyzeFiles("r/demo/vault", map[string][]byte{
+			"r/demo/vault/auth_helpers.gno": []byte(`package vault
+
+import "chain/runtime"
+
+func directCaller(cur realm) address {
+	return runtime.PreviousRealm().Address()
+}
+
+func requireUserCall(cur realm) {
+	if directCaller(cur) == "" {
+		panic("unauthorized")
+	}
+}
+`),
+			"r/demo/vault/state.gno": []byte(`package vault
+
+var fee int64
+
+func writeFee(v int64) {
+	fee = v
+}
+`),
+			"r/demo/vault/realm.gno": []byte(`package vault
+
+func UpdateFee(cur realm, newFee int64) {
+	crossing()
+	requireUserCall(cur)
+	writeFee(newFee)
+}
+
+func SetFeeDirect(cur realm, newFee int64) {
+	crossing()
+	_ = directCaller(cur)
+	fee = newFee
+}
+`),
+		}, analyzer.Options{})
+		if len(res.ParseErrors) > 0 {
+			t.Fatalf("unexpected parse errors: %+v", res.ParseErrors)
+		}
+		if len(res.Findings) != 0 {
+			t.Fatalf("expected 0 AEG001 findings when calling sibling auth helpers, got %d: %+v", len(res.Findings), res.Findings)
+		}
+	})
+
+	t.Run("vulnerable_multifile_sibling_state_mutator_without_auth", func(t *testing.T) {
+		eng := analyzer.NewEngine([]analyzer.Rule{&gno001Rule{}})
+		res := eng.AnalyzeFiles("r/demo/vault", map[string][]byte{
+			"r/demo/vault/store.gno": []byte(`package vault
+
+var fee int64
+
+func setFeeInternal(v int64) {
+	fee = v
+}
+`),
+			"r/demo/vault/realm.gno": []byte(`package vault
+
+func UpdateFee(cur realm, newFee int64) {
+	crossing()
+	setFeeInternal(newFee)
+}
+`),
+		}, analyzer.Options{})
+		if len(res.ParseErrors) > 0 {
+			t.Fatalf("unexpected parse errors: %+v", res.ParseErrors)
+		}
+		if len(res.Findings) != 1 {
+			t.Fatalf("expected 1 AEG001 finding for unauthenticated sibling helper mutation, got %d: %+v", len(res.Findings), res.Findings)
+		}
+		if res.Findings[0].RuleID != "AEG001" || res.Findings[0].File != "r/demo/vault/realm.gno" {
+			t.Errorf("unexpected finding: %+v", res.Findings[0])
+		}
+	})
+
+	t.Run("vulnerable_multifile_realm_propagation_to_sibling_store", func(t *testing.T) {
+		eng := analyzer.NewEngine([]analyzer.Rule{&gno001Rule{}})
+		res := eng.AnalyzeFiles("custompkg", map[string][]byte{
+			"custompkg/render.gno": []byte(`package custom
+
+func Render(path string) string {
+	return "ok"
+}
+`),
+			"custompkg/store.gno": []byte(`package custom
+
+var count int64
+
+func Reset() {
+	count = 0
+}
+`),
+		}, analyzer.Options{})
+		if len(res.ParseErrors) > 0 {
+			t.Fatalf("unexpected parse errors: %+v", res.ParseErrors)
+		}
+		if len(res.Findings) != 1 {
+			t.Fatalf("expected 1 AEG001 finding in sibling store.gno after realm propagation, got %d: %+v", len(res.Findings), res.Findings)
+		}
+		if res.Findings[0].RuleID != "AEG001" || res.Findings[0].File != "custompkg/store.gno" {
+			t.Errorf("unexpected finding: %+v", res.Findings[0])
+		}
+	})
 }
 
 func TestAuthGNO002(t *testing.T) {

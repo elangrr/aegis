@@ -91,6 +91,20 @@ func (r *gno001Rule) Check(ctx *analyzer.FileContext) []analyzer.Finding {
 
 	pkgVars := authCollectPackageVars(ctx.AST)
 	authHelpers := authCollectCallerHelpers(ctx.AST)
+	var stateMutators map[string]bool
+	if ctx.Package != nil {
+		for k, v := range ctx.Package.PackageVars {
+			if v {
+				pkgVars[k] = true
+			}
+		}
+		for k, v := range ctx.Package.AuthHelpers {
+			if v {
+				authHelpers[k] = true
+			}
+		}
+		stateMutators = ctx.Package.StateMutators
+	}
 	meta := r.Meta()
 	var findings []analyzer.Finding
 
@@ -108,7 +122,7 @@ func (r *gno001Rule) Check(ctx *analyzer.FileContext) []analyzer.Finding {
 		}
 
 		localVars := authCollectLocalVars(fn)
-		mutation := authFindStateMutation(fn.Body, pkgVars, localVars)
+		mutation := authFindStateMutation(fn.Body, pkgVars, localVars, stateMutators)
 		if mutation == "" {
 			continue
 		}
@@ -228,7 +242,7 @@ func authRootIdent(expr ast.Expr) *ast.Ident {
 	}
 }
 
-func authFindStateMutation(body *ast.BlockStmt, pkgVars, localVars map[string]bool) string {
+func authFindStateMutation(body *ast.BlockStmt, pkgVars, localVars, stateMutators map[string]bool) string {
 	var reason string
 	ast.Inspect(body, func(n ast.Node) bool {
 		if reason != "" {
@@ -267,6 +281,10 @@ func authFindStateMutation(body *ast.BlockStmt, pkgVars, localVars map[string]bo
 						reason = fmt.Sprintf("deletes from package-level map (%s)", root.Name)
 						return false
 					}
+				}
+				if stateMutators != nil && stateMutators[fn.Name] && !localVars[fn.Name] {
+					reason = fmt.Sprintf("mutates package-level state via %s()", fn.Name)
+					return false
 				}
 			}
 		}

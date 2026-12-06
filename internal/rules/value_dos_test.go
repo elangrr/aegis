@@ -537,6 +537,131 @@ func Withdraw(to std.Address, amount int64) int64 {
 			}
 		})
 	}
+
+	t.Run("vuln/cross_file_payout_helper_before_balances_set", func(t *testing.T) {
+		eng := analyzer.NewEngine([]analyzer.Rule{rule})
+		res := eng.AnalyzeFiles("r/demo/vault", map[string][]byte{
+			"r/demo/vault/payout.gno": []byte(`package vault
+
+import "std"
+
+func payout(to std.Address, amount int64) {
+	b := std.GetBanker(std.BankerTypeRealmSend)
+	b.SendCoins(std.CurrentRealm().Addr(), to, std.NewCoins(std.NewCoin("ugnot", amount)))
+}
+`),
+			"r/demo/vault/state.gno": []byte(`package vault
+
+import "gno.land/p/demo/avl"
+
+var balances *avl.Tree
+`),
+			"r/demo/vault/vault.gno": []byte(`package vault
+
+import "std"
+
+func Withdraw(to std.Address, amount int64) {
+	if amount <= 0 {
+		panic("bad amount")
+	}
+	payout(to, amount)
+	balances.Set(to.String(), 0)
+}
+`),
+		}, analyzer.Options{})
+		if len(res.ParseErrors) > 0 {
+			t.Fatalf("unexpected parse errors: %+v", res.ParseErrors)
+		}
+		if len(res.Findings) != 1 {
+			t.Fatalf("expected 1 AEG006 finding for cross-file reentrancy, got %d: %+v", len(res.Findings), res.Findings)
+		}
+		if res.Findings[0].RuleID != "AEG006" || res.Findings[0].File != "r/demo/vault/vault.gno" {
+			t.Errorf("unexpected finding: %+v", res.Findings[0])
+		}
+	})
+
+	t.Run("vuln/cross_file_external_realm_helper_before_state_mutator_helper", func(t *testing.T) {
+		eng := analyzer.NewEngine([]analyzer.Rule{rule})
+		res := eng.AnalyzeFiles("r/demo/vault", map[string][]byte{
+			"r/demo/vault/hooks.gno": []byte(`package vault
+
+import "gno.land/r/demo/callback"
+
+func notifyClaim(user string) {
+	callback.OnClaim(user)
+}
+`),
+			"r/demo/vault/store.gno": []byte(`package vault
+
+import "gno.land/p/demo/avl"
+
+var balances *avl.Tree
+
+func clearBalance(user string) {
+	balances.Remove(user)
+}
+`),
+			"r/demo/vault/vault.gno": []byte(`package vault
+
+func Claim(user string) {
+	notifyClaim(user)
+	clearBalance(user)
+}
+`),
+		}, analyzer.Options{})
+		if len(res.ParseErrors) > 0 {
+			t.Fatalf("unexpected parse errors: %+v", res.ParseErrors)
+		}
+		if len(res.Findings) != 1 {
+			t.Fatalf("expected 1 AEG006 finding for helper-to-helper reentrancy, got %d: %+v", len(res.Findings), res.Findings)
+		}
+		if res.Findings[0].RuleID != "AEG006" || res.Findings[0].File != "r/demo/vault/vault.gno" {
+			t.Errorf("unexpected finding: %+v", res.Findings[0])
+		}
+	})
+
+	t.Run("safe/cross_file_cei_compliant_order", func(t *testing.T) {
+		eng := analyzer.NewEngine([]analyzer.Rule{rule})
+		res := eng.AnalyzeFiles("r/demo/vault", map[string][]byte{
+			"r/demo/vault/payout.gno": []byte(`package vault
+
+import "std"
+
+func payout(to std.Address, amount int64) {
+	b := std.GetBanker(std.BankerTypeRealmSend)
+	b.SendCoins(std.CurrentRealm().Addr(), to, std.NewCoins(std.NewCoin("ugnot", amount)))
+}
+`),
+			"r/demo/vault/store.gno": []byte(`package vault
+
+import "gno.land/p/demo/avl"
+
+var balances *avl.Tree
+
+func clearBalance(user string) {
+	balances.Remove(user)
+}
+`),
+			"r/demo/vault/vault.gno": []byte(`package vault
+
+import "std"
+
+func Withdraw(to std.Address, amount int64) {
+	if amount <= 0 {
+		panic("bad amount")
+	}
+	clearBalance(to.String())
+	payout(to, amount)
+}
+`),
+		}, analyzer.Options{})
+		if len(res.ParseErrors) > 0 {
+			t.Fatalf("unexpected parse errors: %+v", res.ParseErrors)
+		}
+		if len(res.Findings) != 0 {
+			t.Fatalf("expected 0 AEG006 findings for CEI-compliant cross-file calls, got %d: %+v", len(res.Findings), res.Findings)
+		}
+	})
 }
 
 func TestValueDoS_GNO007(t *testing.T) {

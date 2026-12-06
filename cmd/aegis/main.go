@@ -1,22 +1,26 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
 
 	"github.com/elangrr/aegis/internal/analyzer"
+	"github.com/elangrr/aegis/internal/attest"
 	"github.com/elangrr/aegis/internal/config"
 	"github.com/elangrr/aegis/internal/fetcher"
 	"github.com/elangrr/aegis/internal/report"
@@ -69,6 +73,8 @@ func runWithRules(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Ru
 	switch args[0] {
 	case "scan":
 		return runScan(args[1:], stdout, stderr, ruleSet)
+	case "attest":
+		return runAttest(args[1:], stdout, stderr, ruleSet)
 	case "serve":
 		return runServe(args[1:], stdout, stderr, ruleSet)
 	case "rules":
@@ -94,7 +100,8 @@ func printUsage(w io.Writer) {
 
 Commands:
   scan     Analyze local .gno files or a live Gno.land realm
-  serve    Start the local web playground
+  attest   Generate a key-free audit attestation for gnokey or Adena
+  serve    Start the local web UI and Onyx Security Explorer
   rules    List built-in security rules
   init     Create a starter .aegis.toml in the current directory
   version  Print version information
@@ -160,6 +167,7 @@ func runScan(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) i
 		includeTests bool
 		realmMode    bool
 		rpcURL       string
+		showScore    bool
 	)
 
 	fs.StringVar(&configPath, "config", "", "path to .aegis.toml (auto-loads .aegis.toml in CWD if present)")
@@ -169,6 +177,7 @@ func runScan(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) i
 	fs.BoolVar(&includeTests, "include-tests", false, "include *_test.gno files")
 	fs.BoolVar(&realmMode, "realm", false, "treat target as a live gno.land/r/... realm path")
 	fs.StringVar(&rpcURL, "rpc", "", "RPC endpoint for -realm (defaults to config rpc_url)")
+	fs.BoolVar(&showScore, "score", false, "print deterministic security score and grade (text format)")
 
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: aegis scan [flags] <path-or-realm>")
@@ -259,10 +268,306 @@ func runScan(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) i
 		return 1
 	}
 
+	if showScore && format == report.FormatText {
+		sc := attest.ComputeScore(res)
+		fmt.Fprintf(stdout, "Score: %d/100 (Grade %s) [critical: %d, high: %d, medium: %d, low: %d, info: %d]\n",
+			sc.Score, sc.Grade, sc.Critical, sc.High, sc.Medium, sc.Low, sc.Info)
+	}
+
 	if !failOnNone && analyzer.SeverityRank(res.MaxSeverity()) >= analyzer.SeverityRank(failOnSev) {
 		return 1
 	}
 	return 0
+}
+
+type attestJSONOutput struct {
+	Attestation  attest.Attestation  `json:"attestation"`
+	GnokeyCmd    string              `json:"gnokey_cmd"`
+	AdenaPayload attest.AdenaPayload `json:"adena_payload"`
+}
+
+func runAttest(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) int {
+	fs := flag.NewFlagSet("attest", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var (
+		configPath   string
+		realmMode    bool
+		realmPath    string
+		registryPath string
+		keyName      string
+		rpcURL       string
+		formatStr    string
+		minSeverity  string
+		includeTests bool
+	)
+
+	fs.StringVar(&configPath, "config", "", "path to .aegis.toml (auto-loads .aegis.toml in CWD if present)")
+	fs.BoolVar(&realmMode, "realm", false, "fetch live realm over RPC instead of scanning a local path")
+	fs.StringVar(&realmPath, "realm-path", "", "realm path to record in the attestation (for example gno.land/r/demo/vault)")
+	fs.StringVar(&registryPath, "registry", attest.DefaultRegistryPath, "on-chain Aegis Registry realm path")
+	fs.StringVar(&keyName, "key", "<your-key>", "gnokey account name placeholder for the generated command")
+	fs.StringVar(&rpcURL, "rpc", "", "RPC endpoint (defaults to config rpc_url)")
+	fs.StringVar(&formatStr, "format", "text", "output format: text, json, or adena")
+	fs.StringVar(&minSeverity, "min-severity", "", "minimum severity to report: info, low, medium, high, or critical")
+	fs.BoolVar(&includeTests, "include-tests", false, "include *_test.gno files")
+
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: aegis attest [flags] <path-or-realm>")
+		fs.PrintDefaults()
+	}
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+
+	format := strings.ToLower(strings.TrimSpace(formatStr))
+	switch format {
+	case "text", "json", "adena":
+	default:
+		fmt.Fprintf(stderr, "aegis attest: invalid -format %q (expected text, json, or adena)\n", formatStr)
+		return 2
+	}
+
+	if fs.NArg() > 1 {
+		fmt.Fprintln(stderr, "aegis attest: expected at most one target path or realm")
+		return 2
+	}
+
+	target := "."
+	if fs.NArg() == 1 {
+		target = fs.Arg(0)
+	} else if realmMode {
+		fmt.Fprintln(stderr, "aegis attest: -realm requires a realm path argument (for example gno.land/r/demo/boards)")
+		return 2
+	}
+
+	cfg, err := loadConfig(configPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "aegis attest: %v\n", err)
+		return 1
+	}
+
+	opts, err := buildOptions(cfg, minSeverity, includeTests)
+	if err != nil {
+		fmt.Fprintf(stderr, "aegis attest: %v\n", err)
+		return 2
+	}
+
+	endpoint := strings.TrimSpace(rpcURL)
+	if endpoint == "" {
+		endpoint = cfg.RPCURL
+	}
+
+	registry := strings.TrimSpace(registryPath)
+	if registry == "" {
+		registry = attest.DefaultRegistryPath
+	}
+
+	var (
+		files         map[string][]byte
+		resolvedRealm string
+	)
+
+	if realmMode {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+
+		fetched, fetchErr := fetcher.FetchRealm(ctx, target, endpoint)
+		if fetchErr != nil {
+			fmt.Fprintf(stderr, "aegis attest: fetch realm %s: %v\n", target, fetchErr)
+			return 1
+		}
+		files = fetched.Files
+		resolvedRealm = strings.TrimSpace(realmPath)
+		if resolvedRealm == "" {
+			resolvedRealm = fetched.RealmPath
+		}
+		if resolvedRealm == "" {
+			resolvedRealm = target
+		}
+	} else {
+		resolvedRealm = strings.TrimSpace(realmPath)
+		if resolvedRealm == "" {
+			resolvedRealm = inferRealmPath(target)
+		}
+		if resolvedRealm == "" {
+			fmt.Fprintf(stderr, "aegis attest: -realm-path is required when it cannot be inferred from %q\n", target)
+			return 2
+		}
+		if norm, normErr := fetcher.NormalizeRealmPath(resolvedRealm); normErr == nil {
+			resolvedRealm = norm
+		}
+
+		var collectErr error
+		files, collectErr = collectLocalGnoFiles(target, opts)
+		if collectErr != nil {
+			fmt.Fprintf(stderr, "aegis attest: %v\n", collectErr)
+			return 1
+		}
+		if len(files) == 0 {
+			fmt.Fprintf(stderr, "aegis attest: no .gno files found in %q\n", target)
+			return 1
+		}
+	}
+
+	eng := analyzer.NewEngine(ruleSet)
+	res := eng.AnalyzeFiles(resolvedRealm, files, opts)
+
+	att := attest.BuildAttestation(resolvedRealm, files, res, report.Version)
+	gnokeyCmd := attest.FormatGnokeyCommand(att, registry, keyName, endpoint)
+	adenaPayload := attest.BuildAdenaPayload(att, registry)
+
+	switch format {
+	case "text":
+		fmt.Fprintf(stdout, "Realm:       %s\n", att.RealmPath)
+		fmt.Fprintf(stdout, "Source Hash: %s\n", att.SourceHash)
+		fmt.Fprintf(stdout, "Score:       %d/100 (Grade %s) [critical: %d, high: %d, medium: %d, low: %d, info: %d]\n",
+			att.Score.Score, att.Score.Grade,
+			att.Score.Critical, att.Score.High, att.Score.Medium, att.Score.Low, att.Score.Info)
+		fmt.Fprintf(stdout, "Files:       %d\n", att.FilesScanned)
+		fmt.Fprintf(stdout, "\nPublish attestation with gnokey (key-free; run locally with your own account):\n  %s\n", gnokeyCmd)
+		return 0
+	case "json":
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(attestJSONOutput{
+			Attestation:  att,
+			GnokeyCmd:    gnokeyCmd,
+			AdenaPayload: adenaPayload,
+		}); err != nil {
+			fmt.Fprintf(stderr, "aegis attest: encode json: %v\n", err)
+			return 1
+		}
+		return 0
+	case "adena":
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(adenaPayload); err != nil {
+			fmt.Fprintf(stderr, "aegis attest: encode adena payload: %v\n", err)
+			return 1
+		}
+		return 0
+	default:
+		return 2
+	}
+}
+
+func collectLocalGnoFiles(target string, opts analyzer.Options) (map[string][]byte, error) {
+	info, err := os.Stat(target)
+	if err != nil {
+		return nil, fmt.Errorf("stat %s: %w", target, err)
+	}
+
+	files := make(map[string][]byte)
+	if !info.IsDir() {
+		data, readErr := os.ReadFile(target)
+		if readErr != nil {
+			return nil, fmt.Errorf("read %s: %w", target, readErr)
+		}
+		files[filepath.Base(target)] = data
+		return files, nil
+	}
+
+	err = filepath.WalkDir(target, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if name == ".git" || name == "node_modules" || name == "vendor" || name == "target" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".gno") {
+			return nil
+		}
+		base := d.Name()
+		if !opts.IncludeTests && (strings.HasSuffix(base, "_test.gno") || strings.HasSuffix(base, "_filetest.gno")) {
+			return nil
+		}
+		if opts.IsExcluded != nil && opts.IsExcluded(path) {
+			return nil
+		}
+		rel, relErr := filepath.Rel(target, path)
+		if relErr != nil {
+			rel = base
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return fmt.Errorf("read %s: %w", path, readErr)
+		}
+		files[filepath.ToSlash(rel)] = data
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("walk %s: %w", target, err)
+	}
+	return files, nil
+}
+
+func inferRealmPath(target string) string {
+	dir := target
+	if info, err := os.Stat(target); err == nil && !info.IsDir() {
+		dir = filepath.Dir(target)
+	}
+
+	// 1. Check gno.mod for a module directive.
+	if modPath := readGnoModModule(filepath.Join(dir, "gno.mod")); modPath != "" {
+		return modPath
+	}
+
+	// 2. Look for gno.land/r/... or /r/<ns>/<name> in the path.
+	slash := filepath.ToSlash(filepath.Clean(dir))
+	if idx := strings.Index(slash, "gno.land/"); idx >= 0 {
+		if norm, err := fetcher.NormalizeRealmPath(slash[idx:]); err == nil {
+			return norm
+		}
+	}
+	for _, marker := range []string{"/r/", "/p/"} {
+		if idx := strings.Index(slash, marker); idx >= 0 {
+			candidate := slash[idx+1:]
+			if len(strings.Split(candidate, "/")) >= 3 {
+				if norm, err := fetcher.NormalizeRealmPath(candidate); err == nil {
+					return norm
+				}
+			}
+		}
+	}
+	if strings.HasPrefix(slash, "r/") || strings.HasPrefix(slash, "p/") {
+		if len(strings.Split(slash, "/")) >= 3 {
+			if norm, err := fetcher.NormalizeRealmPath(slash); err == nil {
+				return norm
+			}
+		}
+	}
+	return ""
+}
+
+func readGnoModModule(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if rest, ok := strings.CutPrefix(line, "module "); ok {
+			fields := strings.Fields(rest)
+			if len(fields) > 0 {
+				return strings.Trim(fields[0], `"`)
+			}
+		}
+	}
+	return ""
 }
 
 func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) int {
@@ -273,10 +578,12 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 		addr       string
 		configPath string
 		tailscale  bool
+		rpcURL     string
 	)
-	fs.StringVar(&addr, "addr", defaultServeAddr, "listen address for the web playground")
+	fs.StringVar(&addr, "addr", defaultServeAddr, "listen address for the web UI and Onyx Explorer")
 	fs.BoolVar(&tailscale, "tailscale", false, "bind to this host's Tailscale IPv4 address (100.64.0.0/10)")
 	fs.StringVar(&configPath, "config", "", "path to .aegis.toml (auto-loads .aegis.toml in CWD if present)")
+	fs.StringVar(&rpcURL, "rpc", "", "RPC endpoint for Onyx Explorer and live realm audits (overrides config rpc_url)")
 
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: aegis serve [flags]")
@@ -300,6 +607,9 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 	if err != nil {
 		fmt.Fprintf(stderr, "aegis serve: %v\n", err)
 		return 1
+	}
+	if trimmed := strings.TrimSpace(rpcURL); trimmed != "" {
+		cfg.RPCURL = trimmed
 	}
 
 	eng := analyzer.NewEngine(ruleSet)

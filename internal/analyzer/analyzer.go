@@ -127,6 +127,7 @@ func (e *Engine) AnalyzeSource(path string, src []byte, opts Options) *Result {
 		})
 		return res
 	}
+	BuildPackageContext(filepath.Dir(ctx.Path), []*FileContext{ctx})
 	res.FilesScanned = 1
 	res.Findings = e.analyzeContext(ctx, opts)
 	return res
@@ -144,6 +145,7 @@ func (e *Engine) AnalyzeFiles(target string, files map[string][]byte, opts Optio
 	}
 	sort.Strings(paths)
 
+	var contexts []*FileContext
 	for _, p := range paths {
 		if !strings.HasSuffix(p, ".gno") {
 			continue
@@ -162,10 +164,10 @@ func (e *Engine) AnalyzeFiles(target string, files map[string][]byte, opts Optio
 			})
 			continue
 		}
-		res.FilesScanned++
-		res.Findings = append(res.Findings, e.analyzeContext(ctx, opts)...)
+		contexts = append(contexts, ctx)
 	}
-	sortFindings(res.Findings)
+	res.FilesScanned = len(contexts)
+	res.Findings = append(res.Findings, e.analyzeFileContexts(contexts, opts)...)
 	return res
 }
 
@@ -214,6 +216,7 @@ func (e *Engine) AnalyzePath(target string, opts Options) (*Result, error) {
 	}
 
 	sort.Strings(files)
+	var contexts []*FileContext
 	for _, f := range files {
 		src, readErr := os.ReadFile(f)
 		if readErr != nil {
@@ -231,12 +234,34 @@ func (e *Engine) AnalyzePath(target string, opts Options) (*Result, error) {
 			})
 			continue
 		}
-		res.FilesScanned++
-		res.Findings = append(res.Findings, e.analyzeContext(ctx, opts)...)
+		contexts = append(contexts, ctx)
 	}
 
-	sortFindings(res.Findings)
+	res.FilesScanned = len(contexts)
+	res.Findings = append(res.Findings, e.analyzeFileContexts(contexts, opts)...)
 	return res, nil
+}
+
+func (e *Engine) analyzeFileContexts(contexts []*FileContext, opts Options) []Finding {
+	byDir := make(map[string][]*FileContext)
+	var dirs []string
+	for _, ctx := range contexts {
+		dir := filepath.Dir(ctx.Path)
+		if _, exists := byDir[dir]; !exists {
+			dirs = append(dirs, dir)
+		}
+		byDir[dir] = append(byDir[dir], ctx)
+	}
+	for _, dir := range dirs {
+		BuildPackageContext(dir, byDir[dir])
+	}
+
+	var findings []Finding
+	for _, ctx := range contexts {
+		findings = append(findings, e.analyzeContext(ctx, opts)...)
+	}
+	sortFindings(findings)
+	return findings
 }
 
 func (e *Engine) analyzeContext(ctx *FileContext, opts Options) []Finding {
