@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -288,5 +290,28 @@ func TestExampleConfigParses(t *testing.T) {
 	}
 	if cfg.RPCURL != "https://rpc.gno.land:443" {
 		t.Errorf("unexpected rpc_url %q", cfg.RPCURL)
+	}
+}
+
+func TestResolveServeAddrAndTailscale(t *testing.T) {
+	got, err := resolveServeAddr(defaultServeAddr, false, func() (string, error) {
+		return "", errors.New("should not be called")
+	})
+	if err != nil || got != "127.0.0.1:47310" {
+		t.Fatalf("expected 127.0.0.1:47310, got %q (err=%v)", got, err)
+	}
+
+	got, err = resolveServeAddr(defaultServeAddr, true, func() (string, error) {
+		return "100.88.12.34", nil
+	})
+	if err != nil || got != "100.88.12.34:47310" {
+		t.Fatalf("expected 100.88.12.34:47310, got %q (err=%v)", got, err)
+	}
+
+	if !isTailscaleIPv4(net.ParseIP("100.64.0.1")) || !isTailscaleIPv4(net.ParseIP("100.127.255.254")) {
+		t.Fatalf("expected CGNAT Tailscale IPs to match")
+	}
+	if isTailscaleIPv4(net.ParseIP("100.63.255.255")) || isTailscaleIPv4(net.ParseIP("192.168.1.1")) {
+		t.Fatalf("expected non-Tailscale IPs to be rejected")
 	}
 }

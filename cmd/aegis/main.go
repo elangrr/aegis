@@ -7,7 +7,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -25,6 +27,7 @@ import (
 const (
 	versionString     = "aegis v0.1.0"
 	defaultConfigFile = ".aegis.toml"
+	defaultServeAddr  = "127.0.0.1:47310"
 )
 
 const starterConfigTOML = `# aegis configuration file
@@ -269,8 +272,10 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 	var (
 		addr       string
 		configPath string
+		tailscale  bool
 	)
-	fs.StringVar(&addr, "addr", "127.0.0.1:8080", "listen address for the web playground")
+	fs.StringVar(&addr, "addr", defaultServeAddr, "listen address for the web playground")
+	fs.BoolVar(&tailscale, "tailscale", false, "bind to this host's Tailscale IPv4 address (100.64.0.0/10)")
 	fs.StringVar(&configPath, "config", "", "path to .aegis.toml (auto-loads .aegis.toml in CWD if present)")
 
 	fs.Usage = func() {
@@ -285,6 +290,12 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 		return 2
 	}
 
+	bindAddr, err := resolveServeAddr(addr, tailscale, detectTailscaleIP)
+	if err != nil {
+		fmt.Fprintf(stderr, "aegis serve: %v\n", err)
+		return 1
+	}
+
 	cfg, err := loadConfig(configPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "aegis serve: %v\n", err)
@@ -295,17 +306,83 @@ func runServe(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	displayAddr := addr
+	displayAddr := bindAddr
 	if strings.HasPrefix(displayAddr, ":") {
 		displayAddr = "127.0.0.1" + displayAddr
 	}
-	fmt.Fprintf(stdout, "aegis web playground listening on http://%s\n", displayAddr)
+	if tailscale {
+		fmt.Fprintf(stdout, "aegis web playground listening on http://%s (tailscale)\n", displayAddr)
+	} else {
+		fmt.Fprintf(stdout, "aegis web playground listening on http://%s\n", displayAddr)
+	}
 
-	if err := web.Serve(ctx, addr, eng, cfg); err != nil {
+	if err := web.Serve(ctx, bindAddr, eng, cfg); err != nil {
 		fmt.Fprintf(stderr, "aegis serve: %v\n", err)
 		return 1
 	}
 	return 0
+}
+
+func resolveServeAddr(addr string, tailscale bool, tsIPFn func() (string, error)) (string, error) {
+	if !tailscale {
+		return addr, nil
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", fmt.Errorf("invalid -addr %q: %w", addr, err)
+	}
+	ip, err := tsIPFn()
+	if err != nil {
+		return "", err
+	}
+	return net.JoinHostPort(ip, port), nil
+}
+
+func detectTailscaleIP() (string, error) {
+	if ifaces, err := net.Interfaces(); err == nil {
+		for _, iface := range ifaces {
+			if iface.Flags&net.FlagUp == 0 {
+				continue
+			}
+			addrs, err := iface.Addrs()
+			if err != nil {
+				continue
+			}
+			for _, a := range addrs {
+				var ip net.IP
+				switch v := a.(type) {
+				case *net.IPNet:
+					ip = v.IP.To4()
+				case *net.IPAddr:
+					ip = v.IP.To4()
+				}
+				if ip != nil && isTailscaleIPv4(ip) {
+					return ip.String(), nil
+				}
+			}
+		}
+	}
+
+	out, err := exec.Command("tailscale", "ip", "-4").Output()
+	if err == nil {
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			candidate := strings.TrimSpace(line)
+			if ip := net.ParseIP(candidate).To4(); ip != nil {
+				return ip.String(), nil
+			}
+		}
+	}
+
+	return "", errors.New("could not find a Tailscale IPv4 address (is Tailscale connected on this machine?)")
+}
+
+func isTailscaleIPv4(ip net.IP) bool {
+	v4 := ip.To4()
+	if v4 == nil {
+		return false
+	}
+	// Tailscale CGNAT range: 100.64.0.0/10 (100.64.0.0 - 100.127.255.255).
+	return v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127
 }
 
 func runRules(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Rule) int {

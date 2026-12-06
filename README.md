@@ -46,10 +46,12 @@ aegis scan -realm gno.land/r/demo/boards
 aegis scan -realm -rpc https://rpc.gno.land:443 gno.land/r/demo/boards
 ```
 
-Start the local web playground:
+Start the local web playground (default port `47310`), or bind directly to your Tailscale IPv4 address:
 
 ```bash
-aegis serve -addr 127.0.0.1:8080
+aegis serve
+aegis serve -tailscale
+aegis serve -addr 127.0.0.1:47310
 ```
 
 List all built-in rules in text or JSON:
