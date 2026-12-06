@@ -1,0 +1,6 @@
+/gnolint
+/bin/
+*.exe
+*.test
+*.out
+.env
