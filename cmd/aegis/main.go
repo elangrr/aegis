@@ -75,7 +75,7 @@ func runWithRules(args []string, stdout, stderr io.Writer, ruleSet []analyzer.Ru
 		return runScan(args[1:], stdout, stderr, ruleSet)
 	case "attest":
 		return runAttest(args[1:], stdout, stderr, ruleSet)
-	case "serve":
+	case "serve", "server":
 		return runServe(args[1:], stdout, stderr, ruleSet)
 	case "rules":
 		return runRules(args[1:], stdout, stderr, ruleSet)
