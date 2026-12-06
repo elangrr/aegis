@@ -1078,11 +1078,10 @@
         </div>
 
         <div class="row-between">
-          <div class="chips" id="featuredChips">
-            <span>Featured:</span>
+          <div class="hint" style="font-size:12px; color:var(--text-muted);">
+            Paste any <code>gno.land/r/...</code> path or Onyx browser URL above.
           </div>
           <div class="row">
-            <button type="button" id="auditFeaturedBtn">Audit Featured</button>
             <button type="button" class="primary" id="explorerAuditBtn">Audit &amp; Cache</button>
           </div>
         </div>
@@ -1103,7 +1102,7 @@
             <tbody id="scoreboardBody">
               <tr>
                 <td colspan="7" style="text-align:center; color: var(--text-muted); padding: 22px; font-family: var(--sans);">
-                  No realms cached yet. Audit a realm above or click <strong>Audit Featured</strong> to populate the scoreboard.
+                  No realms cached yet. Enter a realm path or Onyx URL above and click <strong>Audit &amp; Cache</strong>.
                 </td>
               </tr>
             </tbody>
@@ -1714,26 +1713,14 @@ func Render(path string) string {
 
   // ---- Onyx Explorer ----
   function renderFeaturedChips() {
-    const wrap = $("featuredChips");
-    const items = state.featuredRealms || [];
-    wrap.innerHTML = `<span>Featured:</span>` + items.map((r) => {
-      const short = r.replace(/^gno\.land\//, "");
-      return `<button type="button" class="chip" data-featured="${esc(r)}">${esc(short)}</button>`;
-    }).join("");
-
-    wrap.querySelectorAll(".chip[data-featured]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        $("explorerRealmInput").value = btn.dataset.featured;
-        auditExplorerRealm(btn.dataset.featured);
-      });
-    });
+    // Featured realm chips disabled.
   }
 
   function renderScoreboard() {
     const tbody = $("scoreboardBody");
     const realms = state.explorerRealms || [];
     if (realms.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color: var(--text-muted); padding: 22px; font-family: var(--sans);">No realms cached yet. Audit a realm above or click <strong>Audit Featured</strong> to populate the scoreboard.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color: var(--text-muted); padding: 22px; font-family: var(--sans);">No realms cached yet. Enter a realm path or Onyx URL above and click <strong>Audit &amp; Cache</strong>.</td></tr>`;
       return;
     }
 
@@ -2208,7 +2195,7 @@ func Render(path string) string {
   });
 
   $("explorerAuditBtn").addEventListener("click", () => auditExplorerRealm());
-  $("auditFeaturedBtn").addEventListener("click", auditAllFeatured);
+  if ($("auditFeaturedBtn")) $("auditFeaturedBtn").addEventListener("click", auditAllFeatured);
 
   $("explorerRealmInput").addEventListener("keydown", (e) => {
     if (e.key === "Enter") {

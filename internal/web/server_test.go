@@ -459,8 +459,8 @@ func TestHandleExplorer_ListAndAuditCache(t *testing.T) {
 	if len(listResp.Realms) != 0 {
 		t.Fatalf("expected 0 cached realms initially, got %d", len(listResp.Realms))
 	}
-	if len(listResp.Featured) == 0 {
-		t.Fatal("expected non-empty featured realms")
+	if listResp.Featured == nil {
+		t.Fatal("expected non-nil featured slice in JSON response")
 	}
 	if listResp.RegistryPath != attest.DefaultRegistryPath {
 		t.Fatalf("registry_path = %q, want %q", listResp.RegistryPath, attest.DefaultRegistryPath)

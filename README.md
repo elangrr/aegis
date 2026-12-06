@@ -25,16 +25,26 @@ go build -o aegis ./cmd/aegis
 Run your first scan or open the web explorer:
 
 ```bash
-# Scan a local realm or package and show its 0-100 score
-aegis scan -score ./r/myrealm
+# Scan the included vulnerable and safe example realms
+aegis scan -score ./examples/vulnerable_vault
+aegis scan -score ./examples/safe_vault
 
 # Audit any live Onyx testnet realm (accepts full browser URLs or gno.land/r/... paths)
 aegis scan -realm -score -rpc https://rpc.onyx.testnets.gno.land:443 \
   https://onyx.testnets.gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/mandate
 
-# Start the web UI on 127.0.0.1:47310 (or bind to your Tailscale IP)
+# Start the web UI on 127.0.0.1:47310, detached in the background, or over Tailscale
 aegis serve
-aegis server -tailscale
+aegis server -tailscale -d
+aegis server -status
+aegis server -stop
+```
+
+Run as a persistent systemd service:
+
+```bash
+aegis serve -tailscale -systemd | sudo tee /etc/systemd/system/aegis.service
+sudo systemctl daemon-reload && sudo systemctl enable --now aegis
 ```
 
 ## Commands
@@ -43,7 +53,7 @@ aegis server -tailscale
 | --- | --- |
 | `aegis scan [flags] [path]` | Analyze local `.gno` files or a live realm (`-realm`). Flags: `-score`, `-format text\|json\|sarif`, `-min-severity`, `-fail-on` (default `high`, or `none`), `-rpc`, `-config`, `-include-tests`. |
 | `aegis attest [flags] [path]` | Compute canonical SHA-256 source hash, 0-100 score (A-F), ready-to-run `gnokey maketx call`, and Adena `DoContract` payload (`-format text\|json\|adena`). Key-free. |
-| `aegis serve` / `aegis server` | Start the embedded Onyx Security Explorer web UI (`-addr 127.0.0.1:47310`, `-tailscale`, `-rpc`, `-config`). |
+| `aegis serve` / `aegis server` | Start the embedded Onyx Security Explorer web UI (`-addr 127.0.0.1:47310`, `-tailscale`, `-d`/`-detach`, `-stop`, `-status`, `-systemd`, `-rpc`, `-config`). |
 | `aegis rules` | Print all 14 built-in rules (`-format text\|json`). |
 | `aegis init` | Write a starter `.aegis.toml` in the current directory. |
 | `aegis version` | Print version. |
@@ -132,6 +142,7 @@ Repository layout (Go stdlib only):
 - `internal/explorer`: live Onyx realm audit cache and scoreboard
 - `internal/web`: embedded offline web UI (`static/index.html`) and JSON API (`/api/scan/source`, `/api/scan/realm`, `/api/explorer`, `/api/explorer/audit`, `/api/attest/payload`, `/api/rules`)
 - `internal/report`: text, JSON, and SARIF 2.1.0 formatters
+- `examples/`: sample `vulnerable_vault` (Grade F) and `safe_vault` (Grade A) realms for local testing
 - `realm/r/fluxen/aegis`: on-chain Gno 0.9 audit registry realm
 
 Test commands:

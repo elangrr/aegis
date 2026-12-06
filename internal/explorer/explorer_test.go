@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"go/ast"
-	"sync"
 	"testing"
 	"time"
 
@@ -49,15 +48,8 @@ func newTestEngine() *analyzer.Engine {
 
 func TestDefaultFeaturedRealms(t *testing.T) {
 	realms := DefaultFeaturedRealms()
-	if len(realms) < 3 {
-		t.Fatalf("expected at least 3 featured realms, got %d", len(realms))
-	}
-
-	origFirst := realms[0]
-	realms[0] = "mutated"
-	again := DefaultFeaturedRealms()
-	if again[0] != origFirst {
-		t.Fatalf("DefaultFeaturedRealms returned shared backing slice: got %q, want %q", again[0], origFirst)
+	if len(realms) != 0 {
+		t.Fatalf("expected 0 default featured realms, got %d", len(realms))
 	}
 }
 
@@ -177,44 +169,20 @@ func TestListSummaries_DeterministicScoreSorting(t *testing.T) {
 	}
 }
 
-func TestSeedFeatured_BestEffortConcurrent(t *testing.T) {
-	featured := DefaultFeaturedRealms()
-	var (
-		mu      sync.Mutex
-		visited = make(map[string]int)
-	)
-
+func TestSeedFeatured_NoOpWhenEmpty(t *testing.T) {
+	called := false
 	fetchFn := func(_ context.Context, realmPath, rpcURL string) (*fetcher.FetchResult, error) {
-		mu.Lock()
-		visited[realmPath]++
-		mu.Unlock()
-
-		// Simulate one realm absent on the target RPC.
-		if realmPath == featured[0] {
-			return nil, errors.New("not deployed on this RPC")
-		}
-		return &fetcher.FetchResult{
-			RealmPath: realmPath,
-			RPCURL:    rpcURL,
-			Files: map[string][]byte{
-				"main.gno": []byte("package main\n\nfunc Render(path string) string { return path }\n"),
-			},
-		}, nil
+		called = true
+		return nil, errors.New("should not be called when featured list is empty")
 	}
 
 	exp := NewExplorerWithFetcher(newTestEngine(), config.Default(), fetchFn)
-	exp.SeedFeatured(context.Background(), "https://rpc.onyx.gno.land:443")
+	exp.SeedFeatured(context.Background(), "https://rpc.onyx.testnets.gno.land:443")
 
-	summaries := exp.ListSummaries()
-	if len(summaries) != len(featured)-1 {
-		t.Fatalf("cached %d featured realms, want %d", len(summaries), len(featured)-1)
+	if called {
+		t.Fatalf("expected SeedFeatured to be a no-op with empty featured list")
 	}
-	if _, ok := exp.GetSummary(featured[0]); ok {
-		t.Fatalf("failed featured realm %q should not be cached", featured[0])
-	}
-	for _, r := range featured[1:] {
-		if _, ok := exp.GetSummary(r); !ok {
-			t.Fatalf("expected featured realm %q to be cached", r)
-		}
+	if len(exp.ListSummaries()) != 0 {
+		t.Fatalf("expected 0 cached realms, got %d", len(exp.ListSummaries()))
 	}
 }

@@ -40,13 +40,7 @@ type Explorer struct {
 	cache map[string]RealmSummary
 }
 
-var defaultFeaturedRealms = []string{
-	"gno.land/r/g1llc3lq3zmjtjdk29dk52munrzxt5ne746cl7r8/mandate",
-	"gno.land/r/sys/users",
-	"gno.land/r/demo/boards",
-	"gno.land/r/demo/users",
-	"gno.land/r/fluxen/aegis",
-}
+var defaultFeaturedRealms = []string{}
 
 // DefaultFeaturedRealms returns a curated list of well-known Gno.land / Onyx realms.
 func DefaultFeaturedRealms() []string {
