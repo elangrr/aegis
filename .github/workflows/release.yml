@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Build release archives
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p dist
+          work_dir="$(mktemp -d)"
+          trap 'rm -rf "$work_dir"' EXIT
+
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            stage="${work_dir}/${goos}-${goarch}"
+            mkdir -p "$stage"
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -ldflags="-s -w" -o "${stage}/aegis" ./cmd/aegis
+            tar -C "$stage" -czf "dist/aegis-${TAG}-${goos}-${goarch}.tar.gz" aegis
+          done
+
+          win_stage="${work_dir}/windows-amd64"
+          mkdir -p "$win_stage"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o "${win_stage}/aegis.exe" ./cmd/aegis
+          (cd "$win_stage" && zip -q "${GITHUB_WORKSPACE}/dist/aegis-${TAG}-windows-amd64.zip" aegis.exe)
+
+          (cd dist && sha256sum aegis-*.tar.gz aegis-*.zip > sha256sums.txt)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/aegis-*.tar.gz
+            dist/aegis-*.zip
+            dist/sha256sums.txt

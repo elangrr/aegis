@@ -18,7 +18,7 @@ exclude = [
 include_tests = false
 
 # Default RPC endpoint for "aegis scan -realm gno.land/r/..."
-rpc_url = "https://rpc.gno.land:443"
+rpc_url = "https://rpc.onyx.testnets.gno.land:443"
 
 # Override the default severity of specific rules
 [severity_overrides]

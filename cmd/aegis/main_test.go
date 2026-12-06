@@ -290,7 +290,7 @@ func TestExampleConfigParses(t *testing.T) {
 	if cfg.MinSeverity != analyzer.SeverityInfo {
 		t.Errorf("expected min_severity info, got %q", cfg.MinSeverity)
 	}
-	if cfg.RPCURL != "https://rpc.gno.land:443" {
+	if cfg.RPCURL != "https://rpc.onyx.testnets.gno.land:443" {
 		t.Errorf("unexpected rpc_url %q", cfg.RPCURL)
 	}
 }
